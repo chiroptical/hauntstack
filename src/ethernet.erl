@@ -4,8 +4,10 @@
 """.
 
 -export([
+    options/1,
     encode/4,
-    decode/1
+    decode/1,
+    decode/2
 ]).
 
 -export_type([
@@ -18,10 +20,17 @@
 
 -export_record([options]).
 
+-spec options(ether_type:ether_type()) -> #options{}.
+options(EtherType) ->
+    #options{ether_type = EtherType}.
+
 -type encode_error() :: mac_invalid_size | too_small_payload | too_large_payload.
 
 -spec encode(
-    SrcNicMac :: binary(), DestNicMac :: binary(), Payload :: binary(), Options :: #options{}
+    SrcNicMac :: binary(),
+    DestNicMac :: binary(),
+    Payload :: binary(),
+    Options :: #options{}
 ) ->
     {ok, binary()} | {error, encode_error()}.
 -doc """
@@ -53,13 +62,13 @@ encode(SrcNicMac, _, _, _) when byte_size(SrcNicMac) =/= 6 ->
     {error, mac_invalid_size};
 encode(_, DestNicMac, _, _) when byte_size(DestNicMac) =/= 6 ->
     {error, mac_invalid_size};
-encode(SrcNicMac, DestNicMac, Payload, Options) ->
+encode(SrcNicMac, DestNicMac, Payload, #options{ether_type = Type}) ->
     Size = byte_size(Payload),
     case Size of
         Size when Size < 46 -> {error, too_small_payload};
         Size when Size > 1500 -> {error, too_large_payload};
         _ ->
-            EtherType = ether_type:encode(Options#options.ether_type),
+            EtherType = ether_type:encode(Type),
             CheckSum = erlang:crc32(Payload),
             {ok,
                 <<SrcNicMac:6/binary, DestNicMac:6/binary, EtherType:2/binary, CheckSum:32,
@@ -74,13 +83,24 @@ encode(SrcNicMac, DestNicMac, Payload, Options) ->
 -doc """
 
 """.
-decode(
-    <<SrcNicMac:6/binary, DestNicMac:6/binary, _EtherType:2/binary, CheckSum:32, Payload/binary>>
-) ->
+decode(Msg) ->
+    decode_packet(Msg, any).
+
+-spec decode(binary(), ether_type:ether_type()) ->
+    {ok, {binary(), binary(), binary()}} | {error, decode_error() | unexpected_ether_type}.
+decode(Msg, ExpectedType) ->
+    decode_packet(Msg, ether_type:encode(ExpectedType)).
+
+decode_packet(
+    <<SrcNicMac:6/binary, DestNicMac:6/binary, EtherType:2/binary, CheckSum:32, Payload/binary>>,
+    ExpectedType
+) when ExpectedType =:= any; EtherType =:= ExpectedType ->
     ComputedCheckSum = erlang:crc32(Payload),
     case CheckSum of
         ComputedCheckSum -> {ok, {SrcNicMac, DestNicMac, Payload}};
         _ -> {error, invalid_checksum}
     end;
-decode(_) ->
+decode_packet(<<_:112, _:32, _/binary>>, _) ->
+    {error, unexpected_ether_type};
+decode_packet(_, _) ->
     {error, invalid_ethernet_message}.
