@@ -5,6 +5,8 @@
 -behavior(gen_server).
 -behavior(network_endpoint).
 
+-import_record(ethernet, [frame]).
+
 -export([
     create/1
 ]).
@@ -108,7 +110,7 @@ handle_cast(
     case UpLinks of
         #{Wire := PortNumber} ->
             maybe
-                {ok, {SrcMac, DestMac, _Payload}} ?= ethernet:decode(Msg),
+                {ok, #frame{src_mac = SrcMac, dest_mac = DestMac}} ?= ethernet:decode(Msg),
                 NextCam = maps:put(SrcMac, PortNumber, Cam),
                 ok =
                     case maps:get(DestMac, NextCam, broadcast) of

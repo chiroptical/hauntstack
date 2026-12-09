@@ -3,6 +3,8 @@
 Ethernet/IPv4 ARP requests and replies.
 """.
 
+-import_record(ethernet, [frame]).
+
 -export([
     request_frame/3,
     reply_frame/4,
@@ -31,7 +33,7 @@ frame(SenderMac, SenderIp, TargetMac, TargetIp, Operation, DestMac) ->
 
 decode_frame(Frame) ->
     maybe
-        {ok, {_, _, Payload}} ?= ethernet:decode(Frame, address_resolution_protocol),
+        {ok, #frame{payload = Payload}} ?= ethernet:decode(Frame, address_resolution_protocol),
         decode(Payload)
     end.
 

@@ -16,9 +16,16 @@
 
 -type mac() :: <<_:48>>.
 
--record(#options{ether_type = ipv4 :: ether_type:ether_type()}).
+-record #options{ether_type = ipv4 :: ether_type:ether_type()}.
 
--export_record([options]).
+-record #frame{
+    src_mac :: mac(),
+    dest_mac :: mac(),
+    ether_type :: ether_type:ether_type(),
+    payload :: binary()
+}.
+
+-export_record([options, frame]).
 
 -spec options(ether_type:ether_type()) -> #options{}.
 options(EtherType) ->
@@ -77,17 +84,12 @@ encode(SrcNicMac, DestNicMac, Payload, #options{ether_type = Type}) ->
 
 -type decode_error() :: invalid_checksum | invalid_ethernet_message.
 
--spec decode(Msg :: binary()) ->
-    {ok, {SrcNicMac :: binary(), DestNicMac :: binary(), Payload :: binary()}}
-    | {error, decode_error()}.
--doc """
-
-""".
+-spec decode(binary()) -> {ok, #frame{}} | {error, decode_error()}.
 decode(Msg) ->
     decode_packet(Msg, any).
 
 -spec decode(binary(), ether_type:ether_type()) ->
-    {ok, {binary(), binary(), binary()}} | {error, decode_error() | unexpected_ether_type}.
+    {ok, #frame{}} | {error, decode_error() | unexpected_ether_type}.
 decode(Msg, ExpectedType) ->
     decode_packet(Msg, ether_type:encode(ExpectedType)).
 
@@ -97,8 +99,13 @@ decode_packet(
 ) when ExpectedType =:= any; EtherType =:= ExpectedType ->
     ComputedCheckSum = erlang:crc32(Payload),
     case CheckSum of
-        ComputedCheckSum -> {ok, {SrcNicMac, DestNicMac, Payload}};
-        _ -> {error, invalid_checksum}
+        ComputedCheckSum ->
+            {ok, Type} = ether_type:decode(EtherType),
+            {ok, #frame{
+                src_mac = SrcNicMac, dest_mac = DestNicMac, ether_type = Type, payload = Payload
+            }};
+        _ ->
+            {error, invalid_checksum}
     end;
 decode_packet(<<_:112, _:32, _/binary>>, _) ->
     {error, unexpected_ether_type};

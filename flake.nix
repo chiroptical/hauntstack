@@ -21,8 +21,8 @@
           system:
           let
             pkgs = nixpkgs.legacyPackages.${system};
-            beamPackages = pkgs.beam29Packages.extend (
-              final: super: { rebar3 = super.callPackage ./nix/rebar3.nix { }; }
+            beamPackages = pkgs.beam29Packages.overrideScope (
+              final: _: { rebar3 = pkgs.callPackage ./nix/rebar3.nix { inherit (final) erlang; }; }
             );
           in
           function { inherit pkgs beamPackages; }

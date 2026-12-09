@@ -9,9 +9,7 @@
 -export([
     all/0,
     init_per_suite/1,
-    end_per_suite/1,
-    init_per_testcase/2,
-    end_per_testcase/2
+    end_per_suite/1
 ]).
 
 all() ->
@@ -21,8 +19,9 @@ all() ->
 
 basic(_Config) ->
     {ok, WirePid} = wire:create(),
-    {ok, NicOnePid} = network_interface_card:create(),
-    {ok, NicTwoPid} = network_interface_card:create(),
+    {ok, NicOnePid} = network_interface_card:create(<<0, 0, 0, 1>>),
+    {ok, NicTwoPid} = network_interface_card:create(<<0, 0, 0, 2>>),
+    ?assertEqual({ok, <<0, 0, 0, 1>>}, network_interface_card:get_ip_address(NicOnePid)),
     ok = network_interface_card:connect(NicOnePid, WirePid),
     ok = network_interface_card:connect(NicTwoPid, WirePid),
     ok = network_interface_card:send(NicOnePid, WirePid, ~"hello world"),
@@ -37,10 +36,4 @@ init_per_suite(Config) ->
 
 end_per_suite(_Config) ->
     ok = application:stop(hauntstack),
-    ok.
-
-init_per_testcase(_TestCase, Config) ->
-    Config.
-
-end_per_testcase(_TestCase, _Config) ->
     ok.
