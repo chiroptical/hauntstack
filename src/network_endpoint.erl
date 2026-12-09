@@ -9,7 +9,7 @@ write code like,
 
 ```erlang
 {ok, Wire} = wire:create(),
-{ok, Nic} = network_interface_card:create(),
+{ok, Nic} = network_interface_card:create(<<0, 0, 0, 1>>),
 ok = network_interface_card:connect(Nic, Wire),
 ok = network_interface_card:send(Nic, Wire, ~"hello world"),
 ...

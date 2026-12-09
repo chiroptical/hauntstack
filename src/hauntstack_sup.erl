@@ -33,7 +33,7 @@ init([]) ->
             id => wire_supervisor,
             start => {wire_sup, start_link, []}
         },
-        %% network_interface_card:create() allows you to generate a NIC
+        %% network_interface_card:create(Ip) allows you to generate a NIC
         #{
             id => network_interface_card_supervisor,
             start => {network_interface_card_sup, start_link, []}

@@ -1,0 +1,51 @@
+-module(address_resolution_SUITE).
+
+-include_lib("stdlib/include/assert.hrl").
+
+-export([
+    all/0, init_per_suite/1, end_per_suite/1, broadcast_request_gets_unicast_reply_from_target/1
+]).
+
+all() ->
+    [broadcast_request_gets_unicast_reply_from_target].
+
+init_per_suite(Config) ->
+    {ok, _} = application:ensure_all_started(hauntstack),
+    Config.
+
+end_per_suite(_Config) ->
+    application:stop(hauntstack).
+
+broadcast_request_gets_unicast_reply_from_target(_Config) ->
+    {ok, Switch} = multiport_switch:create(3),
+    IpA = <<0, 0, 0, 1>>,
+    IpB = <<0, 0, 0, 2>>,
+    {A, WireA} = connect_node(Switch, IpA),
+    {B, WireB} = connect_node(Switch, IpB),
+    {C, WireC} = connect_node(Switch, <<0, 0, 0, 3>>),
+
+    ok = network_interface_card:request_address(A, IpB),
+    wait_for:forwarding([WireA], Switch, [WireB, WireC]),
+
+    {ok, [Request]} = network_interface_card:get_buffer(B),
+    ?assertEqual({ok, [Request]}, network_interface_card:get_buffer(C)),
+
+    wait_for:forwarding([WireB, WireC], Switch, [WireA, WireB, WireC]),
+
+    {ok, [Reply]} = network_interface_card:get_buffer(A),
+    {ok, MacA} = network_interface_card:get_mac(A),
+    UnknownTargetMac = <<0:48>>,
+    ExpectedRequest = {send, MacA, IpA, UnknownTargetMac, IpB},
+    {ok, DecodedRequest} = address_resolution:decode_frame(Request),
+    ?assertEqual(ExpectedRequest, DecodedRequest),
+    {ok, {recv, ResolvedMac, IpB, MacA, IpA}} = address_resolution:decode_frame(Reply),
+    ?assertEqual({ok, ResolvedMac}, network_interface_card:get_mac(B)),
+    ?assertEqual({ok, [Request]}, network_interface_card:get_buffer(B)),
+    ?assertEqual({ok, [Request]}, network_interface_card:get_buffer(C)).
+
+connect_node(Switch, Ip) ->
+    {ok, Nic} = network_interface_card:create(Ip),
+    {ok, Wire} = wire:create(),
+    ok = multiport_switch:connect(Switch, Wire),
+    ok = network_interface_card:connect(Nic, Wire),
+    {Nic, Wire}.

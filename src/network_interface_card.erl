@@ -6,9 +6,13 @@
 -behavior(network_endpoint).
 
 %% public exports
+-import_record(ethernet, [frame]).
+
 -export([
-    create/0,
+    create/1,
     get_mac/1,
+    get_ip_address/1,
+    request_address/2,
     get_buffer/1
 ]).
 
@@ -24,7 +28,7 @@
 
 %% gen_server exports
 -export([
-    start_link/1,
+    start_link/2,
     handle_cast/2,
     handle_info/2,
     handle_call/3,
@@ -33,9 +37,9 @@
     terminate/2
 ]).
 
-create() ->
+create(<<_:32>> = Ip) ->
     Mac = crypto:strong_rand_bytes(6),
-    supervisor:start_child(network_interface_card_sup, [Mac]).
+    supervisor:start_child(network_interface_card_sup, [Mac, Ip]).
 
 connect(Endpoint, Wire) ->
     wire:connect({?MODULE, Endpoint}, Wire).
@@ -61,34 +65,68 @@ This is useful in tests when encoding ethernet frames
 get_mac(Endpoint) ->
     gen_server:call(Endpoint, get_mac).
 
+get_ip_address(Endpoint) ->
+    gen_server:call(Endpoint, get_ip_address).
+
+-doc "Broadcast an ARP request for TargetIp on the connected wire.".
+request_address(Endpoint, <<_:32>> = TargetIp) ->
+    gen_server:call(Endpoint, {request_address, TargetIp}).
+
 get_buffer(Endpoint) ->
     gen_server:call(Endpoint, get_buffer).
 
--spec start_link(Mac :: ethernet:mac()) -> gen_server:start_ret().
-start_link(Mac) ->
-    gen_server:start_link(?MODULE, [Mac], []).
+-spec start_link(ethernet:mac(), ipv4:address()) -> gen_server:start_ret().
+start_link(Mac, <<_:32>> = Ip) ->
+    gen_server:start_link(?MODULE, [Mac, Ip], []).
 
 -type message_buffer() :: list(binary()).
 
 -record(state, {
     mac :: ethernet:mac(),
+    ip_address :: ipv4:address(),
     link :: wire:link_status(),
     buffer :: message_buffer()
 }).
 
-init([Mac]) ->
-    {ok, #state{mac = Mac, link = down, buffer = []}}.
+init([Mac, Ip]) ->
+    {ok, #state{mac = Mac, ip_address = Ip, link = down, buffer = []}}.
 
-handle_cast({on_receive, Wire, Msg}, State = #state{link = {up, Wire}}) ->
+handle_cast({on_receive, Wire, Msg}, State = #state{mac = Mac, link = {up, Wire}}) ->
+    case ethernet:decode(Msg) of
+        {ok, #frame{dest_mac = Dest, ether_type = Type, payload = Payload}} when
+            Dest =:= Mac; Dest =:= <<16#FFFFFFFFFFFF:48>>
+        ->
+            handle_payload(Type, Payload, Wire, State);
+        _ ->
+            ok
+    end,
     {noreply, State#state{buffer = [Msg | State#state.buffer]}};
 handle_cast(_Msg, State) ->
     {noreply, State}.
+
+handle_payload(address_resolution_protocol, Payload, Wire, #state{mac = Mac, ip_address = Ip}) ->
+    case address_resolution:decode(Payload) of
+        {ok, {send, SenderMac, SenderIp, _, Ip}} ->
+            {ok, Reply} = address_resolution:reply_frame(Mac, Ip, SenderMac, SenderIp),
+            send(self(), Wire, Reply);
+        _ ->
+            ok
+    end;
+handle_payload(_Type, _Payload, _Wire, _State) ->
+    ok.
 
 handle_info(_Msg, State) ->
     {noreply, State}.
 
 handle_call(get_mac, _From, State = #state{mac = Mac}) ->
     {reply, {ok, Mac}, State};
+handle_call(get_ip_address, _From, State) ->
+    {reply, {ok, State#state.ip_address}, State};
+handle_call({request_address, TargetIp}, _From, State = #state{link = {up, Wire}}) ->
+    {ok, Frame} = address_resolution:request_frame(
+        State#state.mac, State#state.ip_address, TargetIp
+    ),
+    {reply, send(self(), Wire, Frame), State};
 handle_call(get_buffer, _From, State = #state{buffer = Buffer}) ->
     {reply, {ok, Buffer}, State};
 handle_call({disconnect, Wire}, _From, State = #state{link = Link}) ->

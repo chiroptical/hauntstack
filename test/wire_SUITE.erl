@@ -11,9 +11,7 @@
 -export([
     all/0,
     init_per_suite/1,
-    end_per_suite/1,
-    init_per_testcase/2,
-    end_per_testcase/2
+    end_per_suite/1
 ]).
 
 all() ->
@@ -25,13 +23,13 @@ all() ->
 
 disconnect(_Config) ->
     {ok, WirePid} = wire:create(),
-    {ok, NicPid} = network_interface_card:create(),
+    {ok, NicPid} = network_interface_card:create(<<0, 0, 0, 1>>),
     Result = network_interface_card:disconnect(NicPid, WirePid),
     ?assertEqual({error, wire_not_connected}, Result).
 
 connect_disconnect(_Config) ->
     {ok, WirePid} = wire:create(),
-    {ok, NicPid} = network_interface_card:create(),
+    {ok, NicPid} = network_interface_card:create(<<0, 0, 0, 1>>),
     Connect = network_interface_card:connect(NicPid, WirePid),
     ?assertEqual(ok, Connect),
     Disconnect = network_interface_card:disconnect(NicPid, WirePid),
@@ -39,7 +37,7 @@ connect_disconnect(_Config) ->
 
 connect_connect(_Config) ->
     {ok, WirePid} = wire:create(),
-    {ok, NicPid} = network_interface_card:create(),
+    {ok, NicPid} = network_interface_card:create(<<0, 0, 0, 1>>),
     One = network_interface_card:connect(NicPid, WirePid),
     ?assertEqual(ok, One),
     Two = network_interface_card:connect(NicPid, WirePid),
@@ -51,10 +49,4 @@ init_per_suite(Config) ->
 
 end_per_suite(_Config) ->
     ok = application:stop(hauntstack),
-    ok.
-
-init_per_testcase(_TestCase, Config) ->
-    Config.
-
-end_per_testcase(_TestCase, _Config) ->
     ok.

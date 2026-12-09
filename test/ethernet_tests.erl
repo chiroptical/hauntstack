@@ -2,14 +2,18 @@
 
 -include_lib("eunit/include/eunit.hrl").
 
--import_record(ethernet, [options]).
+-import_record(ethernet, [frame]).
 
 roundtrip_test() ->
     SrcNicMac = ~"000001",
     DestNicMac = ~"000002",
     Payload = ~"Lorem ipsum dolor sit amet consectetur adipiscing elit quisque faucibus",
     {ok, Frame} = ethernet:encode(
-        SrcNicMac, DestNicMac, Payload, #ethernet:options{}
+        SrcNicMac, DestNicMac, Payload, ethernet:options(ipv4)
     ),
-    Result = ethernet:decode(Frame),
-    ?assertEqual(Result, {ok, {SrcNicMac, DestNicMac, Payload}}).
+    Expected =
+        {ok, #frame{
+            src_mac = SrcNicMac, dest_mac = DestNicMac, ether_type = ipv4, payload = Payload
+        }},
+    ?assertEqual(Expected, ethernet:decode(Frame)),
+    ?assertEqual(Expected, ethernet:decode(Frame, ipv4)).
