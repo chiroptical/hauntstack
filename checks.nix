@@ -7,7 +7,6 @@ let
   # Bundle deps and plugins as _checkouts so rebar3 doesn't try to fetch them
   # from the network.
   hexDeps = [
-    (import ./nix/s2.nix { inherit beamPackages; })
     (import ./nix/rebar3_ex_doc.nix { inherit beamPackages; })
   ];
 
@@ -54,6 +53,51 @@ in
       ''
         ${copySource}
         rebar3 eunit
+        touch $out
+      '';
+
+  dialyzer =
+    pkgs.runCommand "Run rebar3 dialyzer"
+      {
+        nativeBuildInputs = [
+          beamPackages.erlang
+          beamPackages.rebar3
+        ];
+      }
+      ''
+        ${copySource}
+        rebar3 dialyzer
+        touch $out
+      '';
+
+  elp =
+    pkgs.runCommand "Run ELP lint"
+      {
+        nativeBuildInputs = [
+          beamPackages.erlang
+          beamPackages.rebar3
+          pkgs.erlang-language-platform
+        ];
+      }
+      ''
+        ${copySource}
+        # Explicit JSON output makes ELP return a failure status on warnings.
+        elp lint --rebar --no-connect --app hauntstack --severity warning --format json
+        touch $out
+      '';
+
+  elvis =
+    pkgs.runCommand "Run Elvis lint"
+      {
+        nativeBuildInputs = [
+          beamPackages.erlang
+          beamPackages.elvis-erlang
+        ];
+      }
+      ''
+        cd ${src}
+        # The packaged Elvis shebang uses /usr/bin/env, which is absent in Linux sandboxes.
+        escript ${beamPackages.elvis-erlang}/bin/elvis rock
         touch $out
       '';
 

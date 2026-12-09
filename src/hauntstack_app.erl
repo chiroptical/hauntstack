@@ -1,11 +1,7 @@
-%%%-------------------------------------------------------------------
-%% @doc hauntstack public API
-%% @end
-%%%-------------------------------------------------------------------
-
 -module(hauntstack_app).
+-moduledoc "Hauntstack application callback.".
 
--behaviour(application).
+-behavior(application).
 
 -export([start/2, stop/1]).
 

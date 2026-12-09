@@ -22,6 +22,8 @@ handling `wire.erl` when these callbacks fail, e.g. if it is already connected
 to another wire.
 """.
 
+-export([notify_connect/2, notify_disconnect/2, deliver/3]).
+
 -doc """
 A synchronous call to `wire:connect/2`, most implementations of this callback
 will be,
@@ -71,3 +73,12 @@ send(Endpoint, Wire, Msg) ->
 An asynchronous callback to handle a message transmitted over a wire.
 """.
 -callback on_receive(Endpoint :: pid(), Wire :: pid(), Msg :: binary()) -> ok.
+
+notify_connect({Module, Endpoint}, Wire) ->
+    Module:on_connect(Endpoint, Wire).
+
+notify_disconnect({Module, Endpoint}, Wire) ->
+    Module:on_disconnect(Endpoint, Wire).
+
+deliver({Module, Endpoint}, Wire, Msg) ->
+    Module:on_receive(Endpoint, Wire, Msg).

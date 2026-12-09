@@ -22,4 +22,7 @@ clean:
 dialyzer:
 	@rebar3 dialyzer
 
-.PHONY: build test format doc serve clean dialyzer
+elvis:
+	@elvis rock
+
+.PHONY: build test format doc serve clean dialyzer elvis

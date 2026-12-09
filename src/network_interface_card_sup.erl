@@ -1,7 +1,5 @@
 -module(network_interface_card_sup).
--moduledoc """
-    
-""".
+-moduledoc "Supervise network interface cards.".
 
 -behavior(supervisor).
 
@@ -11,9 +9,9 @@
 ]).
 
 start_link() ->
-    supervisor:start_link({local, ?MODULE}, ?MODULE, []).
+    supervisor:start_link({local, ?MODULE}, ?MODULE, {}).
 
-init([]) ->
+init({}) ->
     {ok,
         {{simple_one_for_one, 3, 30}, [
             {network_interface_card,

@@ -10,6 +10,9 @@ checksum_test() ->
     Checksum = ipv4:checksum(Header),
     ?assertEqual(<<16#b8, 16#61>>, Checksum).
 
+checksum_ignores_trailing_byte_test() ->
+    ?assertEqual(ipv4:checksum(<<1, 2>>), ipv4:checksum(<<1, 2, 3>>)).
+
 roundtrip_test() ->
     SrcAddress = <<0:32>>,
     DestAddress = <<1:32>>,

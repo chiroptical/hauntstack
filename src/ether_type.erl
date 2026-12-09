@@ -9,6 +9,7 @@ https://en.wikipedia.org/wiki/EtherType#Values
 ]).
 
 -export_type([
+    decode_error/0,
     ether_type/0
 ]).
 

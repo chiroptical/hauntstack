@@ -52,15 +52,15 @@ create() ->
 
 -spec start_link(Id :: binary()) -> gen_server:start_ret().
 start_link(Id) ->
-    gen_server:start_link(?MODULE, [Id], []).
+    gen_server:start_link(?MODULE, Id, []).
 
 -spec connect({Module :: atom(), Endpoint :: pid()}, Wire :: pid()) -> Reply :: term().
 connect({Module, Endpoint}, Wire) ->
-    gen_server:call(Wire, {connect, {Module, Endpoint}}).
+    gen_server:call(Wire, {connect, {Module, Endpoint}}, 5000).
 
 -spec disconnect({Module :: atom(), Endpoint :: pid()}, Wire :: pid()) -> Reply :: term().
 disconnect({Module, Endpoint}, Wire) ->
-    gen_server:call(Wire, {disconnect, {Module, Endpoint}}).
+    gen_server:call(Wire, {disconnect, {Module, Endpoint}}, 5000).
 
 -spec send({Module :: atom(), Endpoint :: pid()}, Wire :: pid(), Msg :: binary()) -> ok.
 send({Module, Endpoint}, Wire, Msg) ->
@@ -74,76 +74,52 @@ send({Module, Endpoint}, Wire, Msg) ->
 
 -record(state, {id :: binary(), left :: link_status(), right :: link_status()}).
 
-init([Id]) ->
+-type state() :: #state{}.
+
+-spec init(binary()) -> {ok, state()}.
+init(Id) ->
     {ok, #state{id = Id, left = down, right = down}}.
 
 handle_info(_Msg, State) ->
     {noreply, State}.
 
-handle_cast({send, {Module, Endpoint}, Msg}, State = #state{left = Left, right = Right}) ->
-    maybe
-        case {Left, Right} of
-            {
-                {up, #link{network_endpoint = {Module, Endpoint}}},
-                {up, #link{network_endpoint = {OtherModule, OtherEndpoint}}}
-            } ->
-                ok = OtherModule:on_receive(OtherEndpoint, self(), Msg),
-                {noreply, State};
-            {
-                {up, #link{network_endpoint = {OtherModule, OtherEndpoint}}},
-                {up, #link{network_endpoint = {Module, Endpoint}}}
-            } ->
-                ok = OtherModule:on_receive(OtherEndpoint, self(), Msg),
-                {noreply, State};
-            {_, _} ->
-                {noreply, State}
-        end
-    else
-        _Err ->
-            {noreply, State}
+handle_cast({send, Sender, Msg}, #state{left = {up, Left}, right = {up, Right}} = State) ->
+    case {Left#link.network_endpoint, Right#link.network_endpoint} of
+        {Sender, Other} -> ok = network_endpoint:deliver(Other, self(), Msg);
+        {Other, Sender} -> ok = network_endpoint:deliver(Other, self(), Msg);
+        _ -> ok
+    end,
+    {noreply, State};
+handle_cast({send, _, _}, State) ->
+    {noreply, State}.
+
+handle_call({connect, Endpoint}, _From, #state{left = down} = State) ->
+    connect_side(Endpoint, State, State#state{left = {up, #link{network_endpoint = Endpoint}}});
+handle_call({connect, Endpoint}, _From, #state{right = down} = State) ->
+    connect_side(Endpoint, State, State#state{right = {up, #link{network_endpoint = Endpoint}}});
+handle_call({connect, _Endpoint}, _From, State) ->
+    {reply, {error, wire_fully_connected}, State};
+handle_call(
+    {disconnect, Endpoint}, _From, #state{left = {up, #link{network_endpoint = Endpoint}}} = State
+) ->
+    disconnect_side(Endpoint, State, State#state{left = down});
+handle_call(
+    {disconnect, Endpoint}, _From, #state{right = {up, #link{network_endpoint = Endpoint}}} = State
+) ->
+    disconnect_side(Endpoint, State, State#state{right = down});
+handle_call({disconnect, _Endpoint}, _From, State) ->
+    {reply, {error, wire_not_connected}, State}.
+
+connect_side(Endpoint, State, Connected) ->
+    case network_endpoint:notify_connect(Endpoint, self()) of
+        ok -> {reply, ok, Connected};
+        _ -> {reply, {error, unable_to_connect_wire}, State}
     end.
 
-handle_call({connect, {Module, Endpoint}}, _From, State = #state{left = Left, right = Right}) ->
-    case {Left, Right} of
-        {down, _} ->
-            maybe
-                ok ?= Module:on_connect(Endpoint, self()),
-                {reply, ok, State#state{left = {up, #link{network_endpoint = {Module, Endpoint}}}}}
-            else
-                _Err ->
-                    {reply, {error, unable_to_connect_wire}, State}
-            end;
-        {_, down} ->
-            maybe
-                ok ?= Module:on_connect(Endpoint, self()),
-                {reply, ok, State#state{right = {up, #link{network_endpoint = {Module, Endpoint}}}}}
-            else
-                _Err ->
-                    {reply, {error, unable_to_connect_wire}, State}
-            end;
-        {{up, _}, {up, _}} ->
-            {reply, {error, wire_fully_connected}, State}
-    end;
-handle_call({disconnect, {Module, Endpoint}}, _From, State = #state{left = Left, right = Right}) ->
-    case {Left, Right} of
-        {{up, #link{network_endpoint = {Module, Endpoint}}}, _} ->
-            maybe
-                ok ?= Module:on_disconnect(Endpoint, self()),
-                {reply, ok, State#state{left = down}}
-            else
-                _Err ->
-                    {reply, {error, unable_to_disconnect_wire}, State}
-            end;
-        {_, {up, #link{network_endpoint = {Module, Endpoint}}}} ->
-            maybe
-                ok ?= Module:on_disconnect(Endpoint, self()),
-                {reply, ok, State#state{right = down}}
-            else
-                _Err ->
-                    {reply, {error, unable_to_disconnect_wire}, State}
-            end;
-        {_, _} ->
-            {reply, {error, wire_not_connected}, State}
+disconnect_side(Endpoint, State, Disconnected) ->
+    case network_endpoint:notify_disconnect(Endpoint, self()) of
+        ok -> {reply, ok, Disconnected};
+        _ -> {reply, {error, unable_to_disconnect_wire}, State}
     end.
 
 code_change(_OldVersion, State, _Extra) ->
