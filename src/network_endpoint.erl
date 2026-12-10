@@ -22,6 +22,9 @@ handling `wire.erl` when these callbacks fail, e.g. if it is already connected
 to another wire.
 """.
 
+-behavior(gen_server).
+
+-export([start_link/2, init/1, handle_call/3, handle_cast/2]).
 -export([notify_connect/2, notify_disconnect/2, deliver/3]).
 
 -doc """
@@ -74,6 +77,36 @@ An asynchronous callback to handle a message transmitted over a wire.
 """.
 -callback on_receive(Endpoint :: pid(), Wire :: pid(), Msg :: binary()) -> ok.
 
+%% Endpoints started with start_link/2 get a receive span around handle_frame/3.
+-callback init(term()) -> {ok, term()}.
+-callback handle_frame(pid(), binary(), State :: term()) -> {noreply, term()}.
+-callback handle_call(term(), gen_server:from(), State :: term()) -> {reply, term(), term()}.
+
+-record(state, {module :: module(), data :: term()}).
+-type state() :: #state{}.
+
+start_link(Module, Args) ->
+    gen_server:start_link(?MODULE, {Module, Args}, []).
+
+-spec init({module(), term()}) -> {ok, state()}.
+init({Module, Args}) ->
+    {ok, State} = Module:init(Args),
+    {ok, #state{module = Module, data = State}}.
+
+handle_call(Request, From, #state{module = Module, data = State} = Server) ->
+    {reply, Reply, Next} = Module:handle_call(Request, From, State),
+    {reply, Reply, Server#state{data = Next}}.
+
+handle_cast({on_receive, Wire, Frame}, #state{module = Module, data = State} = Server) ->
+    Name = <<(atom_to_binary(Module))/binary, ".receive">>,
+    Attributes = #{~"endpoint.pid" => hauntstack_trace:pid(self())},
+    {noreply, Next} = hauntstack_trace:with_frame(Frame, Name, Attributes, fun(Plain) ->
+        Module:handle_frame(Wire, Plain, State)
+    end),
+    {noreply, Server#state{data = Next}};
+handle_cast(_, State) ->
+    {noreply, State}.
+
 notify_connect({Module, Endpoint}, Wire) ->
     Module:on_connect(Endpoint, Wire).
 
@@ -81,4 +114,4 @@ notify_disconnect({Module, Endpoint}, Wire) ->
     Module:on_disconnect(Endpoint, Wire).
 
 deliver({Module, Endpoint}, Wire, Msg) ->
-    Module:on_receive(Endpoint, Wire, Msg).
+    Module:on_receive(Endpoint, Wire, hauntstack_trace:stamp(Msg)).

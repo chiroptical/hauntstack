@@ -2,7 +2,7 @@
 -moduledoc """
 """.
 
--behavior(gen_server).
+-export_type([state/0]).
 -behavior(network_endpoint).
 
 -import_record(ethernet, [frame]).
@@ -22,12 +22,9 @@
 
 -export([
     start_link/2,
-    handle_cast/2,
-    handle_info/2,
+    handle_frame/3,
     handle_call/3,
-    init/1,
-    code_change/3,
-    terminate/2
+    init/1
 ]).
 
 -spec create(Ports :: pos_integer()) -> supervisor:startchild_ret().
@@ -55,7 +52,7 @@ on_receive(Endpoint, Wire, Msg) ->
 
 -spec start_link(Mac :: ethernet:mac(), Ports :: pos_integer()) -> gen_server:start_ret().
 start_link(Mac, Ports) ->
-    gen_server:start_link(?MODULE, {Mac, Ports}, []).
+    network_endpoint:start_link(?MODULE, {Mac, Ports}).
 
 -nominal switch_port() :: pos_integer().
 
@@ -66,7 +63,7 @@ start_link(Mac, Ports) ->
     content_addressable_memory :: #{ethernet:mac() => switch_port()}
 }).
 
--type state() :: #state{}.
+-opaque state() :: #state{}.
 
 -spec init({ethernet:mac(), pos_integer()}) -> {ok, state()}.
 init({Mac, Ports}) ->
@@ -107,8 +104,8 @@ broadcast([Wire | Wires], Msg) ->
     ok = wire:send({?MODULE, self()}, Wire, Msg),
     broadcast(Wires, Msg).
 
-handle_cast(
-    {on_receive, Wire, Msg}, #state{up_links = UpLinks, content_addressable_memory = Cam} = State
+handle_frame(
+    Wire, Msg, #state{up_links = UpLinks, content_addressable_memory = Cam} = State
 ) ->
     case UpLinks of
         #{Wire := PortNumber} ->
@@ -128,17 +125,19 @@ handle_cast(
     end.
 
 forward(broadcast, _IngressPort, Wire, UpLinks, Msg) ->
-    broadcast(get_broadcast_wires(Wire, UpLinks), Msg);
+    Wires = get_broadcast_wires(Wire, UpLinks),
+    hauntstack_trace:event(~"switch.flood", #{~"egress.count" => length(Wires)}),
+    broadcast(Wires, Msg);
 forward(Port, Port, _Wire, _UpLinks, _Msg) ->
     ok;
 forward(KnownPort, _IngressPort, _Wire, UpLinks, Msg) ->
     case get_port_wire(UpLinks, KnownPort) of
-        none -> ok;
-        {ok, KnownWire} -> broadcast([KnownWire], Msg)
+        none ->
+            ok;
+        {ok, KnownWire} ->
+            hauntstack_trace:event(~"switch.unicast", #{~"egress.port" => KnownPort}),
+            broadcast([KnownWire], Msg)
     end.
-
-handle_info(_Msg, State) ->
-    {noreply, State}.
 
 -doc """
 """.
@@ -163,9 +162,3 @@ handle_call({disconnect, Wire}, _From, #state{up_links = UpLinks} = State) ->
     end;
 handle_call(_Msg, _From, State) ->
     {reply, ok, State}.
-
-code_change(_OldVersion, State, _Extra) ->
-    {ok, State}.
-
-terminate(_Reason, _State) ->
-    ok.

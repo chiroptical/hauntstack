@@ -1,7 +1,7 @@
 -module(network_interface_card).
 -moduledoc "Network interface card for a simulated Ethernet link.".
 
--behavior(gen_server).
+-export_type([state/0]).
 -behavior(network_endpoint).
 
 -import_record(ethernet, [frame]).
@@ -28,12 +28,9 @@
 %% gen_server exports
 -export([
     start_link/2,
-    handle_cast/2,
-    handle_info/2,
+    handle_frame/3,
     handle_call/3,
-    init/1,
-    code_change/3,
-    terminate/2
+    init/1
 ]).
 
 create(<<_:32>> = Ip) ->
@@ -69,14 +66,14 @@ get_ip_address(Endpoint) ->
 
 -doc "Broadcast an ARP request for TargetIp on the connected wire.".
 request_address(Endpoint, <<_:32>> = TargetIp) ->
-    gen_server:call(Endpoint, {request_address, TargetIp}, 5000).
+    gen_server:call(Endpoint, {request_address, TargetIp, otel_ctx:get_current()}, 5000).
 
 get_buffer(Endpoint) ->
     gen_server:call(Endpoint, get_buffer, 5000).
 
 -spec start_link(ethernet:mac(), ipv4:address()) -> gen_server:start_ret().
 start_link(Mac, <<_:32>> = Ip) ->
-    gen_server:start_link(?MODULE, {Mac, Ip}, []).
+    network_endpoint:start_link(?MODULE, {Mac, Ip}).
 
 -type message_buffer() :: list(binary()).
 
@@ -87,13 +84,17 @@ start_link(Mac, <<_:32>> = Ip) ->
     buffer :: message_buffer()
 }).
 
--type state() :: #state{}.
+-opaque state() :: #state{}.
 
 -spec init({ethernet:mac(), ipv4:address()}) -> {ok, state()}.
 init({Mac, Ip}) ->
     {ok, #state{mac = Mac, ip_address = Ip, link = down, buffer = []}}.
 
-handle_cast({on_receive, Wire, Msg}, #state{mac = Mac, link = {up, Wire}} = State) ->
+handle_frame(Wire, Msg, #state{mac = Mac, ip_address = Ip, link = {up, Wire}} = State) ->
+    otel_span:set_attributes(otel_tracer:current_span_ctx(), #{
+        ~"nic.mac" => hauntstack_trace:mac(Mac),
+        ~"nic.ip" => hauntstack_trace:ip(Ip)
+    }),
     case ethernet:decode(Msg) of
         {ok, #frame{dest_mac = Dest, ether_type = Type, payload = Payload}} when
             Dest =:= Mac; Dest =:= <<16#FFFFFFFFFFFF:48>>
@@ -103,32 +104,40 @@ handle_cast({on_receive, Wire, Msg}, #state{mac = Mac, link = {up, Wire}} = Stat
             ok
     end,
     {noreply, State#state{buffer = [Msg | State#state.buffer]}};
-handle_cast(_Msg, State) ->
+handle_frame(_Wire, _Msg, State) ->
     {noreply, State}.
 
 handle_payload(address_resolution_protocol, Payload, Wire, #state{mac = Mac, ip_address = Ip}) ->
     case address_resolution:decode(Payload) of
         {ok, {send, SenderMac, SenderIp, _, Ip}} ->
+            hauntstack_trace:event(~"arp.reply.send", #{
+                ~"arp.requester.mac" => hauntstack_trace:mac(SenderMac),
+                ~"arp.requester.ip" => hauntstack_trace:ip(SenderIp)
+            }),
             {ok, Reply} = address_resolution:reply_frame(Mac, Ip, SenderMac, SenderIp),
             send(self(), Wire, Reply);
+        {ok, {recv, ReplyMac, ReplyIp, _, Ip}} ->
+            hauntstack_trace:event(~"arp.reply.receive", #{
+                ~"arp.responder.mac" => hauntstack_trace:mac(ReplyMac),
+                ~"arp.responder.ip" => hauntstack_trace:ip(ReplyIp)
+            }),
+            ok;
         _ ->
             ok
     end;
 handle_payload(_Type, _Payload, _Wire, _State) ->
     ok.
 
-handle_info(_Msg, State) ->
-    {noreply, State}.
-
 handle_call(get_mac, _From, #state{mac = Mac} = State) ->
     {reply, {ok, Mac}, State};
 handle_call(get_ip_address, _From, State) ->
     {reply, {ok, State#state.ip_address}, State};
-handle_call({request_address, TargetIp}, _From, #state{link = {up, Wire}} = State) ->
+handle_call({request_address, TargetIp, Context}, _From, #state{link = {up, Wire}} = State) ->
     {ok, Frame} = address_resolution:request_frame(
         State#state.mac, State#state.ip_address, TargetIp
     ),
-    {reply, send(self(), Wire, Frame), State};
+    {Result, _} = otel_ctx:with_ctx(Context, fun() -> send(self(), Wire, Frame) end),
+    {reply, Result, State};
 handle_call(get_buffer, _From, #state{buffer = Buffer} = State) ->
     {reply, {ok, Buffer}, State};
 handle_call({disconnect, Wire}, _From, #state{link = Link} = State) ->
@@ -145,9 +154,3 @@ handle_call({connect, Wire}, _From, #state{link = Link} = State) ->
         {up, _} ->
             {reply, {error, wire_connect_failed}, State}
     end.
-
-code_change(_OldVersion, State, _Extra) ->
-    {ok, State}.
-
-terminate(_Reason, _State) ->
-    ok.

@@ -5,7 +5,9 @@
     {mod, {hauntstack_app, []}},
     {applications, [
         kernel,
-        stdlib
+        stdlib,
+        crypto,
+        opentelemetry_api
     ]},
     {env, []},
     {modules, []},

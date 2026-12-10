@@ -1,13 +1,18 @@
 {"2.0.0",
-[{deps,[]},
+[{deps,[{<<"opentelemetry">>,{pkg,<<"opentelemetry">>,<<"1.7.0">>},0},
+        {<<"opentelemetry_api">>,{pkg,<<"opentelemetry_api">>,<<"1.5.1">>},0}]},
  {plugins,[{<<"rebar3_ex_doc">>,{pkg,<<"rebar3_ex_doc">>,<<"0.3.0">>},0}]}]}.
 [
 {pkg_hash,[
-{deps, []},
+{deps, [
+ {<<"opentelemetry">>, <<"20D0F12D3D1C398D3670FD44FD1A7C495DD748AB3E5B692A7906662E2FB1A38A">>},
+ {<<"opentelemetry_api">>, <<"9CC3459FDE829DAAD284AE3D9913A9552B4614B530937692CFBE249DB62EB81A">>}]},
 {plugins, [
  {<<"rebar3_ex_doc">>, <<"2996E5AAF93417DC66223B005DFAC6A36CFF4ABCBE50A921D2C6F88CD3DF0658">>}]}]},
 {pkg_hash_ext,[
-{deps, []},
+{deps, [
+ {<<"opentelemetry">>, <<"A9173B058C4549BF824CBC2F1D2FA2ADC5CDEDC22AA3F0F826951187BBD53131">>},
+ {<<"opentelemetry_api">>, <<"C9C5777BB00998927A5D8FAFAE7CD7825439B86880A5D1B8716E686BBC0F9043">>}]},
 {plugins, [
  {<<"rebar3_ex_doc">>, <<"026100BE885317619FC420C468E26E468EA3162265081B69B397FCC73B18F87A">>}]}]}
 ].
