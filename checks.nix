@@ -6,9 +6,17 @@
 let
   # Bundle deps and plugins as _checkouts so rebar3 doesn't try to fetch them
   # from the network.
-  hexDeps = [
-    (import ./nix/rebar3_ex_doc.nix { inherit beamPackages; })
-  ];
+  hexDeps =
+    map (dep: {
+      inherit (dep) app;
+      src = beamPackages.fetchHex { inherit (dep) pkg version sha256; };
+    }) (import ./nix/hex-deps.nix)
+    ++ [
+      {
+        app = "rebar3_ex_doc";
+        src = import ./nix/rebar3_ex_doc.nix { inherit beamPackages; };
+      }
+    ];
 
   # Copy our source code into the temporary directory where our checks will
   # take place.
@@ -21,7 +29,7 @@ let
     # Set up Hex dependencies and plugins as _checkouts/
     mkdir -p _checkouts
     ${pkgs.lib.concatMapStringsSep "\n" (dep: ''
-      cp -r ${dep} _checkouts/${dep.pname}
+      cp -r ${dep.src} _checkouts/${dep.app}
     '') hexDeps}
     chmod -R +w _checkouts/
   '';

@@ -10,6 +10,20 @@ Interconnection (OSI)][osi] model via haunted hardware. A haunted piece of
 hardware is unpredictable and may fail in many ways. My understanding is that
 these layers are supposed to be robust even in these conditions.
 
+# Tracing
+
+Ordinary runs start the OpenTelemetry API. A send starts a trace when there is
+no active span.
+Each simulated Ethernet frame carries a one-byte marker after the checksum.
+Marker 0 precedes the payload. Marker 1 precedes one byte of trace flags, a
+16-byte trace ID, an 8-byte parent span ID and the payload. The checksum covers
+the marker, trace fields and payload. The payload limit is still 1,500 bytes.
+
+Endpoints started with `network_endpoint:start_link/2` receive ordinary frames
+in `handle_frame/3` with their receive span active. They can call
+`hauntstack_trace:event/2` or use the OpenTelemetry API directly. A forward or
+fresh reply sent through `wire:send/3` inherits that span.
+
 # Parts
 
 - [x] Two network interface cards (NICs) connected via a perfect wire
@@ -47,7 +61,7 @@ these layers are supposed to be robust even in these conditions.
 - MAC registry service, start with globally unique MAC addresses
 - TAP is a network endpoint which records ethernet frames
 - TUN is a network endpoint which records IP packets
-- Set up OTEL tracing for packets and metrics for components
+- Add metrics for components
 - Support for special addresses (e.g. 127.0.0.0/8)
 
 # Haunting ideas

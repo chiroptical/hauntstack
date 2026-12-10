@@ -4,6 +4,8 @@
 -export([
     options/1,
     encode/4,
+    trace_tag/1,
+    set_trace_tag/2,
     decode/1,
     decode/2
 ]).
@@ -81,10 +83,8 @@ encode(SrcNicMac, DestNicMac, Payload, #options{ether_type = Type}) ->
         Size when Size > 1500 -> {error, too_large_payload};
         _ ->
             EtherType = ether_type:encode(Type),
-            CheckSum = erlang:crc32(Payload),
-            {ok,
-                <<SrcNicMac:6/binary, DestNicMac:6/binary, EtherType:2/binary, CheckSum:32,
-                    Payload:Size/binary>>}
+            Header = <<SrcNicMac/binary, DestNicMac/binary, EtherType/binary>>,
+            {ok, pack(Header, none, Payload)}
     end.
 
 -type decode_error() :: invalid_checksum | invalid_ethernet_message.
@@ -98,21 +98,48 @@ decode(Msg) ->
 decode(Msg, ExpectedType) ->
     decode_packet(Msg, ether_type:encode(ExpectedType)).
 
-decode_packet(
-    <<SrcNicMac:6/binary, DestNicMac:6/binary, EtherType:2/binary, CheckSum:32, Payload/binary>>,
-    ExpectedType
-) when ExpectedType =:= any; EtherType =:= ExpectedType ->
-    ComputedCheckSum = erlang:crc32(Payload),
-    case CheckSum of
-        ComputedCheckSum ->
-            {ok, Type} = ether_type:decode(EtherType),
-            {ok, #frame{
-                src_mac = SrcNicMac, dest_mac = DestNicMac, ether_type = Type, payload = Payload
-            }};
+decode_packet(Msg, ExpectedType) ->
+    maybe
+        {ok, Header, _, Payload} ?= unpack(Msg),
+        <<Src:6/binary, Dest:6/binary, Type:2/binary>> = Header,
+        true ?= ExpectedType =:= any orelse ExpectedType =:= Type,
+        {ok, EtherType} ?= ether_type:decode(Type),
+        {ok, #frame{src_mac = Src, dest_mac = Dest, ether_type = EtherType, payload = Payload}}
+    else
+        false -> {error, unexpected_ether_type};
+        {error, unknown_ether_type} -> {error, invalid_ethernet_message};
+        Error -> Error
+    end.
+
+-spec trace_tag(binary()) -> frame_trace:tag().
+trace_tag(Msg) ->
+    case unpack(Msg) of
+        {ok, _, Tag, _} -> Tag;
+        {error, _} -> none
+    end.
+
+%% Wires also accept raw binaries. Only rewrite a valid, checksummed frame.
+-spec set_trace_tag(binary(), frame_trace:tag()) -> binary().
+set_trace_tag(Msg, Tag) ->
+    case unpack(Msg) of
+        {ok, _, Tag, _} -> Msg;
+        {ok, Header, _, Payload} -> pack(Header, Tag, Payload);
+        {error, _} -> Msg
+    end.
+
+pack(Header, Tag, Payload) ->
+    Body = frame_trace:encode(Tag, Payload),
+    <<Header/binary, (erlang:crc32(Body)):32, Body/binary>>.
+
+unpack(<<Header:14/binary, Checksum:32, Body/binary>>) ->
+    case erlang:crc32(Body) of
+        Checksum ->
+            maybe
+                {ok, Tag, Payload} ?= frame_trace:decode(Body),
+                {ok, Header, Tag, Payload}
+            end;
         _ ->
             {error, invalid_checksum}
     end;
-decode_packet(<<_:112, _:32, _/binary>>, _) ->
-    {error, unexpected_ether_type};
-decode_packet(_, _) ->
+unpack(_) ->
     {error, invalid_ethernet_message}.

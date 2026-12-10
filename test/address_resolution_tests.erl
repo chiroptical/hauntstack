@@ -36,7 +36,7 @@ broadcast_request_frame_layout_test() ->
     TargetIp = <<192, 0, 2, 2>>,
     {ok, Frame} = address_resolution:request_frame(SenderMac, SenderIp, TargetIp),
     ?assertMatch(
-        <<SenderMac:6/binary, 16#FFFFFFFFFFFF:48, 16#0806:16, _:32, 1:16, 16#0800:16, 6, 4, 1:16,
+        <<SenderMac:6/binary, 16#FFFFFFFFFFFF:48, 16#0806:16, _:32, 0, 1:16, 16#0800:16, 6, 4, 1:16,
             SenderMac:6/binary, SenderIp:4/binary, 0:48, TargetIp:4/binary, 0:144>>,
         Frame
     ).
@@ -48,7 +48,7 @@ unicast_reply_frame_layout_test() ->
     TargetIp = <<192, 0, 2, 1>>,
     {ok, Frame} = address_resolution:reply_frame(SenderMac, SenderIp, TargetMac, TargetIp),
     ?assertMatch(
-        <<SenderMac:6/binary, TargetMac:6/binary, 16#0806:16, _:32, 1:16, 16#0800:16, 6, 4, 2:16,
+        <<SenderMac:6/binary, TargetMac:6/binary, 16#0806:16, _:32, 0, 1:16, 16#0800:16, 6, 4, 2:16,
             SenderMac:6/binary, SenderIp:4/binary, TargetMac:6/binary, TargetIp:4/binary, 0:144>>,
         Frame
     ).

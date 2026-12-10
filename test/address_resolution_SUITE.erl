@@ -1,13 +1,18 @@
 -module(address_resolution_SUITE).
 
 -include_lib("stdlib/include/assert.hrl").
+-include_lib("opentelemetry/include/otel_span.hrl").
 
 -export([
-    all/0, init_per_suite/1, end_per_suite/1, broadcast_request_gets_unicast_reply_from_target/1
+    all/0,
+    init_per_suite/1,
+    end_per_suite/1,
+    traced_exchange/1,
+    broadcast_request_gets_unicast_reply_from_target/1
 ]).
 
 all() ->
-    [broadcast_request_gets_unicast_reply_from_target].
+    [broadcast_request_gets_unicast_reply_from_target, traced_exchange].
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(hauntstack),
@@ -49,3 +54,45 @@ connect_node(Switch, Ip) ->
     ok = multiport_switch:connect(Switch, Wire),
     ok = network_interface_card:connect(Nic, Wire),
     {Nic, Wire}.
+
+traced_exchange(Config) ->
+    application:set_env(opentelemetry, processors, [
+        {otel_simple_processor, #{exporter => {otel_exporter_pid, self()}}}
+    ]),
+    {ok, _} = application:ensure_all_started(opentelemetry),
+    try
+        broadcast_request_gets_unicast_reply_from_target(Config),
+        Spans = [
+            receive
+                {span, S} -> S
+            after 3000 -> ct:fail(missing_span)
+            end
+         || _ <- lists:seq(1, 11)
+        ],
+        [_TraceId] = lists:usort([S#span.trace_id || S <- Spans]),
+        [Root] = [S || S <- Spans, S#span.parent_span_id =:= undefined],
+        ?assertEqual(~"frame.send", Root#span.name),
+        [Ingress] = children(Root, Spans),
+        [Flood] = children(Ingress, Spans),
+        ?assert(has_event(Flood, ~"switch.flood")),
+        Wires = children(Flood, Spans),
+        ?assertEqual([~"wire.deliver", ~"wire.deliver"], [S#span.name || S <- Wires]),
+        Nics = lists:append([children(W, Spans) || W <- Wires]),
+        ?assertEqual(2, length(Nics)),
+        [Target] = [Nic || Nic <- Nics, has_event(Nic, ~"arp.reply.send")],
+        [ReturnWire] = children(Target, Spans),
+        [Switch] = children(ReturnWire, Spans),
+        ?assert(has_event(Switch, ~"switch.unicast")),
+        [FinalWire] = children(Switch, Spans),
+        [Requester] = children(FinalWire, Spans),
+        ?assert(has_event(Requester, ~"arp.reply.receive"))
+    after
+        application:stop(opentelemetry),
+        application:unset_env(opentelemetry, processors)
+    end.
+
+children(Parent, Spans) ->
+    [S || S <- Spans, S#span.parent_span_id =:= Parent#span.span_id].
+
+has_event(Span, Name) ->
+    lists:keymember(Name, #event.name, otel_events:list(Span#span.events)).
