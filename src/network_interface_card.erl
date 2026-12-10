@@ -88,6 +88,7 @@ start_link(Mac, <<_:32>> = Ip) ->
 
 -spec init({ethernet:mac(), ipv4:address()}) -> {ok, state()}.
 init({Mac, Ip}) ->
+    ok = proc_lib:set_label(<<"nic ", (hauntstack_trace:ip(Ip))/binary>>),
     {ok, #state{mac = Mac, ip_address = Ip, link = down, buffer = []}}.
 
 handle_frame(Wire, Msg, #state{mac = Mac, ip_address = Ip, link = {up, Wire}} = State) ->
@@ -100,6 +101,8 @@ handle_frame(Wire, Msg, #state{mac = Mac, ip_address = Ip, link = {up, Wire}} = 
             Dest =:= Mac; Dest =:= <<16#FFFFFFFFFFFF:48>>
         ->
             handle_payload(Type, Payload, Wire, State);
+        {ok, _} ->
+            ignore(~"not_my_mac");
         _ ->
             ok
     end,
@@ -122,11 +125,16 @@ handle_payload(address_resolution_protocol, Payload, Wire, #state{mac = Mac, ip_
                 ~"arp.responder.ip" => hauntstack_trace:ip(ReplyIp)
             }),
             ok;
+        {ok, _} ->
+            ignore(~"not_my_ip");
         _ ->
             ok
     end;
 handle_payload(_Type, _Payload, _Wire, _State) ->
     ok.
+
+ignore(Reason) ->
+    hauntstack_trace:span(~"nic.ignore", #{~"reason" => Reason}, fun() -> ok end).
 
 handle_call(get_mac, _From, #state{mac = Mac} = State) ->
     {reply, {ok, Mac}, State};

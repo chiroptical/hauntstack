@@ -19,7 +19,7 @@ Marker 0 precedes the payload. Marker 1 precedes one byte of trace flags, a
 16-byte trace ID, an 8-byte parent span ID and the payload. The checksum covers
 the marker, trace fields and payload. The payload limit is still 1,500 bytes.
 
-Endpoints started with `network_endpoint:start_link/2` receive ordinary frames
+Endpoints started with `network_endpoint:start_link/2` receive frames with their trace tags intact
 in `handle_frame/3` with their receive span active. They can call
 `hauntstack_trace:event/2` or use the OpenTelemetry API directly. A forward or
 fresh reply sent through `wire:send/3` inherits that span.

@@ -67,6 +67,7 @@ start_link(Mac, Ports) ->
 
 -spec init({ethernet:mac(), pos_integer()}) -> {ok, state()}.
 init({Mac, Ports}) ->
+    ok = proc_lib:set_label(<<"switch ", (hauntstack_trace:mac(Mac))/binary>>),
     {ok, #state{
         mac = Mac,
         down_links = sets:from_list(lists:seq(1, Ports)),
@@ -74,13 +75,13 @@ init({Mac, Ports}) ->
         content_addressable_memory = #{}
     }}.
 
--spec get_broadcast_wires(pid(), #{pid() => switch_port()}) -> list(pid()).
+-spec get_broadcast_wires(pid(), #{pid() => switch_port()}) -> list({pid(), switch_port()}).
 get_broadcast_wires(Wire, UpLinks) ->
     maps:fold(
-        fun(Wi, _Po, Acc) ->
+        fun(Wi, Po, Acc) ->
             case Wi of
                 Wire -> Acc;
-                _ -> [Wi | Acc]
+                _ -> [{Wi, Po} | Acc]
             end
         end,
         [],
@@ -97,12 +98,31 @@ go_get_port_wire(none, _) -> none;
 go_get_port_wire({Pid, Port, _}, Port) -> {ok, Pid};
 go_get_port_wire({_Pid, _Port, Iter}, Port) -> go_get_port_wire(maps:next(Iter), Port).
 
--spec broadcast(list(pid()), binary()) -> ok.
-broadcast([], _Msg) ->
+-spec flood(list({pid(), switch_port()}), binary()) -> ok.
+flood([], _Msg) ->
     ok;
-broadcast([Wire | Wires], Msg) ->
-    ok = wire:send({?MODULE, self()}, Wire, Msg),
-    broadcast(Wires, Msg).
+flood([{Wire, Port} | Wires], Msg) ->
+    send_on_port(~"switch.flood", Port, Wire, Msg),
+    flood(Wires, Msg).
+
+send_on_port(Name, Port, Wire, Msg) ->
+    hauntstack_trace:span(Name, #{~"egress.port" => Port}, fun() ->
+        wire:send({?MODULE, self()}, Wire, Msg)
+    end).
+
+-spec learn(ethernet:mac(), switch_port(), #{ethernet:mac() => switch_port()}) ->
+    #{ethernet:mac() => switch_port()}.
+learn(Mac, Port, Cam) ->
+    NextCam = maps:put(Mac, Port, Cam),
+    Attributes = #{
+        ~"mac" => hauntstack_trace:mac(Mac), ~"port" => Port, ~"cam.size" => map_size(NextCam)
+    },
+    case Cam of
+        #{Mac := Port} -> ok;
+        #{Mac := _} -> hauntstack_trace:event(~"mac.moved", Attributes);
+        #{} -> hauntstack_trace:event(~"mac.learned", Attributes)
+    end,
+    NextCam.
 
 handle_frame(
     Wire, Msg, #state{up_links = UpLinks, content_addressable_memory = Cam} = State
@@ -111,7 +131,7 @@ handle_frame(
         #{Wire := PortNumber} ->
             maybe
                 {ok, #frame{src_mac = SrcMac, dest_mac = DestMac}} ?= ethernet:decode(Msg),
-                NextCam = maps:put(SrcMac, PortNumber, Cam),
+                NextCam = learn(SrcMac, PortNumber, Cam),
                 DestPort = maps:get(DestMac, NextCam, broadcast),
                 ok = forward(DestPort, PortNumber, Wire, UpLinks, Msg),
                 {noreply, State#state{content_addressable_memory = NextCam}}
@@ -125,9 +145,7 @@ handle_frame(
     end.
 
 forward(broadcast, _IngressPort, Wire, UpLinks, Msg) ->
-    Wires = get_broadcast_wires(Wire, UpLinks),
-    hauntstack_trace:event(~"switch.flood", #{~"egress.count" => length(Wires)}),
-    broadcast(Wires, Msg);
+    flood(get_broadcast_wires(Wire, UpLinks), Msg);
 forward(Port, Port, _Wire, _UpLinks, _Msg) ->
     ok;
 forward(KnownPort, _IngressPort, _Wire, UpLinks, Msg) ->
@@ -135,8 +153,7 @@ forward(KnownPort, _IngressPort, _Wire, UpLinks, Msg) ->
         none ->
             ok;
         {ok, KnownWire} ->
-            hauntstack_trace:event(~"switch.unicast", #{~"egress.port" => KnownPort}),
-            broadcast([KnownWire], Msg)
+            send_on_port(~"switch.unicast", KnownPort, KnownWire, Msg)
     end.
 
 -doc """
@@ -158,7 +175,7 @@ handle_call({disconnect, Wire}, _From, #state{up_links = UpLinks} = State) ->
                 down_links = sets:add_element(PortNumber, State#state.down_links)
             }};
         #{} ->
-            {reply, {error, wire_not_connected}}
+            {reply, {error, wire_not_connected}, State}
     end;
 handle_call(_Msg, _From, State) ->
     {reply, ok, State}.

@@ -59,15 +59,19 @@ connect({Module, Endpoint}, Wire) ->
     gen_server:call(Wire, {connect, {Module, Endpoint}}, 5000).
 
 -spec disconnect({Module :: atom(), Endpoint :: pid()}, Wire :: pid()) -> Reply :: term().
-disconnect({Module, Endpoint}, Wire) ->
-    gen_server:call(Wire, {disconnect, {Module, Endpoint}}, 5000).
+disconnect(Endpoint, Wire) ->
+    try
+        gen_server:call(Wire, {disconnect, Endpoint}, 5000)
+    catch
+        exit:{noproc, _} -> network_endpoint:notify_disconnect(Endpoint, Wire)
+    end.
 
 -spec send({Module :: atom(), Endpoint :: pid()}, Wire :: pid(), Msg :: binary()) -> ok.
 send({Module, Endpoint}, Wire, Msg) ->
     Attributes = #{
         ~"sender.pid" => hauntstack_trace:pid(Endpoint), ~"wire.pid" => hauntstack_trace:pid(Wire)
     },
-    hauntstack_trace:send(Msg, Attributes, fun(Frame) ->
+    hauntstack_trace:send(Endpoint, Msg, Attributes, fun(Frame) ->
         gen_server:cast(Wire, {send, {Module, Endpoint}, Frame})
     end).
 
@@ -83,26 +87,29 @@ send({Module, Endpoint}, Wire, Msg) ->
 
 -spec init(binary()) -> {ok, state()}.
 init(Id) ->
+    ok = proc_lib:set_label(<<"wire ", (binary:encode_hex(Id))/binary>>),
     {ok, #state{id = Id, left = down, right = down}}.
 
 handle_info(_Msg, State) ->
     {noreply, State}.
 
 handle_cast({send, Sender, Msg}, #state{left = {up, Left}, right = {up, Right}} = State) ->
-    Attributes = #{
-        ~"wire.id" => binary:encode_hex(State#state.id),
-        ~"wire.pid" => hauntstack_trace:pid(self())
-    },
-    hauntstack_trace:with_frame(Msg, ~"wire.deliver", Attributes, fun(Frame) ->
-        case {Left#link.network_endpoint, Right#link.network_endpoint} of
-            {Sender, Other} -> network_endpoint:deliver(Other, self(), Frame);
-            {Other, Sender} -> network_endpoint:deliver(Other, self(), Frame);
-            _ -> ok
-        end
-    end),
+    case {Left#link.network_endpoint, Right#link.network_endpoint} of
+        {Sender, Other} -> deliver(Other, Msg, State);
+        {Other, Sender} -> deliver(Other, Msg, State);
+        _ -> ok
+    end,
     {noreply, State};
 handle_cast({send, _, _}, State) ->
     {noreply, State}.
+
+deliver(Endpoint, Msg, #state{id = Id}) ->
+    Attributes = #{
+        ~"wire.id" => binary:encode_hex(Id), ~"wire.pid" => hauntstack_trace:pid(self())
+    },
+    hauntstack_trace:with_frame(Msg, ~"wire.deliver", Attributes, fun(Frame) ->
+        network_endpoint:deliver(Endpoint, self(), Frame)
+    end).
 
 handle_call({connect, Endpoint}, _From, #state{left = down} = State) ->
     connect_side(Endpoint, State, State#state{left = {up, #link{network_endpoint = Endpoint}}});
