@@ -3,14 +3,14 @@
 hauntstack top level supervisor
 """.
 
--behaviour(supervisor).
+-behavior(supervisor).
 
 -export([start_link/0]).
 
 -export([init/1]).
 
 start_link() ->
-    supervisor:start_link({local, ?MODULE}, ?MODULE, []).
+    supervisor:start_link({local, ?MODULE}, ?MODULE, {}).
 
 %% sup_flags() = #{strategy => strategy(),         % optional
 %%                 intensity => non_neg_integer(), % optional
@@ -21,7 +21,7 @@ start_link() ->
 %%                  shutdown => shutdown(), % optional
 %%                  type => worker(),       % optional
 %%                  modules => modules()}   % optional
-init([]) ->
+init({}) ->
     SupFlags = #{
         strategy => one_for_all,
         intensity => 0,

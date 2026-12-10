@@ -1,7 +1,5 @@
 -module(ethernet).
--moduledoc """
-    
-""".
+-moduledoc "Encode and decode Ethernet frames.".
 
 -export([
     options/1,
@@ -11,6 +9,10 @@
 ]).
 
 -export_type([
+    encode_error/0,
+    decode_error/0,
+    decode_result/1,
+    options/0,
     mac/0
 ]).
 
@@ -25,9 +27,12 @@
     payload :: binary()
 }.
 
+-opaque options() :: #options{}.
+-type decode_result(Error) :: {ok, #frame{}} | {error, Error}.
+
 -export_record([options, frame]).
 
--spec options(ether_type:ether_type()) -> #options{}.
+-spec options(ether_type:ether_type()) -> options().
 options(EtherType) ->
     #options{ether_type = EtherType}.
 
@@ -37,7 +42,7 @@ options(EtherType) ->
     SrcNicMac :: binary(),
     DestNicMac :: binary(),
     Payload :: binary(),
-    Options :: #options{}
+    Options :: options()
 ) ->
     {ok, binary()} | {error, encode_error()}.
 -doc """
@@ -84,12 +89,12 @@ encode(SrcNicMac, DestNicMac, Payload, #options{ether_type = Type}) ->
 
 -type decode_error() :: invalid_checksum | invalid_ethernet_message.
 
--spec decode(binary()) -> {ok, #frame{}} | {error, decode_error()}.
+-spec decode(binary()) -> decode_result(decode_error()).
 decode(Msg) ->
     decode_packet(Msg, any).
 
 -spec decode(binary(), ether_type:ether_type()) ->
-    {ok, #frame{}} | {error, decode_error() | unexpected_ether_type}.
+    decode_result(decode_error() | unexpected_ether_type).
 decode(Msg, ExpectedType) ->
     decode_packet(Msg, ether_type:encode(ExpectedType)).
 

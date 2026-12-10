@@ -1,7 +1,5 @@
 -module(ipv4).
--moduledoc """
-    
-""".
+-moduledoc "Encode and decode IPv4 packets and compute header checksums.".
 
 -export([
     encode/3,
@@ -12,6 +10,8 @@
 -type encode_error() :: exceeds_maximum_length.
 
 -export_type([
+    encode_error/0,
+    decode_error/0,
     address/0
 ]).
 
@@ -84,8 +84,9 @@ encode(SrcAddress, DestAddress, Payload) ->
     % 16 bits, 16-bit ones' complement of the ones' complement sum of all 16-bit words in the header
     Checksum = checksum(HeaderWithoutChecksum),
 
-    {ok,
-        <<Header/binary, Checksum:2/binary, SrcAddress/binary, DestAddress/binary, Payload/binary>>}.
+    Packet =
+        <<Header/binary, Checksum:2/binary, SrcAddress/binary, DestAddress/binary, Payload/binary>>,
+    {ok, Packet}.
 
 -type decode_error() :: invalid_ipv4_message | invalid_ipv4_checksum.
 
@@ -117,7 +118,9 @@ decode(_In) ->
 -spec checksum(Header :: binary()) -> <<_:16>>.
 checksum(Header) ->
     % draw 16 bit chunks from the Header and sum them
-    Sum = lists:sum([W || <<W:16>> <= Header]),
+    WordBytes = byte_size(Header) - byte_size(Header) rem 2,
+    <<Words:WordBytes/binary, _/binary>> = Header,
+    Sum = lists:sum([W || <<W:16>> <:= Words]),
     Result = fold(bnot fold(Sum) band 16#FFFF),
     <<Result:16>>.
 

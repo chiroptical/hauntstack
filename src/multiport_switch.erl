@@ -45,31 +45,34 @@ send(Endpoint, Wire, Msg) ->
     wire:send({?MODULE, Endpoint}, Wire, Msg).
 
 on_connect(Endpoint, Wire) ->
-    gen_server:call(Endpoint, {connect, Wire}).
+    gen_server:call(Endpoint, {connect, Wire}, 5000).
 
 on_disconnect(Endpoint, Wire) ->
-    gen_server:call(Endpoint, {disconnect, Wire}).
+    gen_server:call(Endpoint, {disconnect, Wire}, 5000).
 
 on_receive(Endpoint, Wire, Msg) ->
     gen_server:cast(Endpoint, {on_receive, Wire, Msg}).
 
 -spec start_link(Mac :: ethernet:mac(), Ports :: pos_integer()) -> gen_server:start_ret().
 start_link(Mac, Ports) ->
-    gen_server:start_link(?MODULE, [Mac, Ports], []).
+    gen_server:start_link(?MODULE, {Mac, Ports}, []).
 
 -nominal switch_port() :: pos_integer().
 
 -record(state, {
     mac :: ethernet:mac(),
-    down_links :: s2:set(switch_port()),
+    down_links :: sets:set(switch_port()),
     up_links :: #{pid() => switch_port()},
     content_addressable_memory :: #{ethernet:mac() => switch_port()}
 }).
 
-init([Mac, Ports]) ->
+-type state() :: #state{}.
+
+-spec init({ethernet:mac(), pos_integer()}) -> {ok, state()}.
+init({Mac, Ports}) ->
     {ok, #state{
         mac = Mac,
-        down_links = s2:from_list(lists:seq(1, Ports)),
+        down_links = sets:from_list(lists:seq(1, Ports)),
         up_links = #{},
         content_addressable_memory = #{}
     }}.
@@ -105,30 +108,15 @@ broadcast([Wire | Wires], Msg) ->
     broadcast(Wires, Msg).
 
 handle_cast(
-    {on_receive, Wire, Msg}, State = #state{up_links = UpLinks, content_addressable_memory = Cam}
+    {on_receive, Wire, Msg}, #state{up_links = UpLinks, content_addressable_memory = Cam} = State
 ) ->
     case UpLinks of
         #{Wire := PortNumber} ->
             maybe
                 {ok, #frame{src_mac = SrcMac, dest_mac = DestMac}} ?= ethernet:decode(Msg),
                 NextCam = maps:put(SrcMac, PortNumber, Cam),
-                ok =
-                    case maps:get(DestMac, NextCam, broadcast) of
-                        broadcast ->
-                            ToWires = get_broadcast_wires(Wire, UpLinks),
-                            broadcast(ToWires, Msg);
-                        PortNumber ->
-                            % Hair-pin, nothing to broadcast
-                            ok;
-                        KnownPort ->
-                            case get_port_wire(UpLinks, KnownPort) of
-                                none ->
-                                    % The CAM table should forget KnownPort
-                                    ok;
-                                {ok, KnownWire} ->
-                                    broadcast([KnownWire], Msg)
-                            end
-                    end,
+                DestPort = maps:get(DestMac, NextCam, broadcast),
+                ok = forward(DestPort, PortNumber, Wire, UpLinks, Msg),
                 {noreply, State#state{content_addressable_memory = NextCam}}
             else
                 {error, _} ->
@@ -139,25 +127,36 @@ handle_cast(
             {noreply, State}
     end.
 
+forward(broadcast, _IngressPort, Wire, UpLinks, Msg) ->
+    broadcast(get_broadcast_wires(Wire, UpLinks), Msg);
+forward(Port, Port, _Wire, _UpLinks, _Msg) ->
+    ok;
+forward(KnownPort, _IngressPort, _Wire, UpLinks, Msg) ->
+    case get_port_wire(UpLinks, KnownPort) of
+        none -> ok;
+        {ok, KnownWire} -> broadcast([KnownWire], Msg)
+    end.
+
 handle_info(_Msg, State) ->
     {noreply, State}.
 
 -doc """
 """.
-handle_call({connect, Wire}, _From, State = #state{down_links = DownLinks, up_links = UpLinks}) ->
-    case s2:to_list(DownLinks) of
+handle_call({connect, Wire}, _From, #state{down_links = DownLinks, up_links = UpLinks} = State) ->
+    case sets:to_list(DownLinks) of
         [] ->
             {reply, {error, no_available_ports}, State};
         [PortNumber | RemainingPorts] ->
             {reply, ok, State#state{
-                down_links = s2:from_list(RemainingPorts), up_links = UpLinks#{Wire => PortNumber}
+                down_links = sets:from_list(RemainingPorts), up_links = UpLinks#{Wire => PortNumber}
             }}
     end;
-handle_call({disconnect, Wire}, _From, State = #state{up_links = UpLinks, down_links = DownLinks}) ->
+handle_call({disconnect, Wire}, _From, #state{up_links = UpLinks} = State) ->
     case UpLinks of
         #{Wire := PortNumber} ->
             {reply, ok, State#state{
-                up_links = maps:remove(Wire, UpLinks), down_links = s2:insert(PortNumber, DownLinks)
+                up_links = maps:remove(Wire, UpLinks),
+                down_links = sets:add_element(PortNumber, State#state.down_links)
             }};
         #{} ->
             {reply, {error, wire_not_connected}}

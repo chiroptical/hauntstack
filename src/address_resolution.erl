@@ -5,6 +5,8 @@ Ethernet/IPv4 ARP requests and replies.
 
 -import_record(ethernet, [frame]).
 
+-export_type([encode_error/0, decode_error/0, operation/0]).
+
 -export([
     request_frame/3,
     reply_frame/4,

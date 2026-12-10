@@ -5,6 +5,7 @@ let
     rebar3
     ex_doc
     erlfmt
+    elvis-erlang
   ];
 in
 pkgs.mkShell {
