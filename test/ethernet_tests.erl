@@ -26,8 +26,10 @@ trace_tag_test() ->
     ?assertEqual(Tag, ethernet:trace_tag(Tagged)),
     ?assertEqual(ethernet:decode(Frame), ethernet:decode(Tagged)),
     ?assertEqual(Frame, ethernet:set_trace_tag(Tagged, none)),
-    <<Header:18/binary, 1, _Flags, Rest/binary>> = Tagged,
-    ?assertEqual({error, invalid_checksum}, ethernet:decode(<<Header/binary, 1, 0, Rest/binary>>)),
+    <<Prefix:26/binary, First, Rest/binary>> = Tagged,
+    ?assertEqual(
+        {error, invalid_checksum}, ethernet:decode(<<Prefix/binary, (First bxor 1), Rest/binary>>)
+    ),
     lists:foreach(
         fun(Bad) ->
             ?assertEqual({error, invalid_ethernet_message}, frame_trace:decode(Bad))

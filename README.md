@@ -14,10 +14,11 @@ these layers are supposed to be robust even in these conditions.
 
 Ordinary runs start the OpenTelemetry API. A send starts a trace when there is
 no active span.
-Each simulated Ethernet frame carries a one-byte marker after the checksum.
-Marker 0 precedes the payload. Marker 1 precedes one byte of trace flags, a
-16-byte trace ID, an 8-byte parent span ID and the payload. The checksum covers
-the marker, trace fields and payload. The payload limit is still 1,500 bytes.
+
+The simulator prefix (marker and optional trace context) precedes the Ethernet
+frame and is excluded from its length and CRC-32. The CRC covers the header
+and payload. Wire haunts should modify only the frame returned by
+`frame_trace:decode/1` and preserve the prefix.
 
 Endpoints started with `network_endpoint:start_link/2` receive frames with their trace tags intact
 in `handle_frame/3` with their receive span active. They can call

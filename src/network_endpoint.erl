@@ -99,7 +99,7 @@ handle_call(Request, From, #state{module = Module, data = State} = Server) ->
 
 handle_cast({on_receive, Wire, Frame}, #state{module = Module, data = State} = Server) ->
     Name = <<(atom_to_binary(Module))/binary, ".receive">>,
-    Attributes = #{~"endpoint.pid" => hauntstack_trace:pid(self())},
+    Attributes = #{endpoint_pid => hauntstack_trace:pid(self())},
     {noreply, Next} = hauntstack_trace:with_frame(Frame, Name, Attributes, fun(Received) ->
         Module:handle_frame(Wire, Received, State)
     end),
