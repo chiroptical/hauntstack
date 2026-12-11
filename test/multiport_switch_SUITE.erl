@@ -59,9 +59,9 @@ broadcast(_Config) ->
     {ok, OneBuffer} = network_interface_card:get_buffer(NicOnePid),
     ?assertEqual([], OneBuffer),
     {ok, TwoBuffer} = network_interface_card:get_buffer(NicTwoPid),
-    ?assertEqual([Msg], TwoBuffer),
+    ?assertEqual([Msg], [ethernet:set_trace_tag(Frame, none) || Frame <- TwoBuffer]),
     {ok, ThreeBuffer} = network_interface_card:get_buffer(NicThreePid),
-    ?assertEqual([Msg], ThreeBuffer).
+    ?assertEqual([Msg], [ethernet:set_trace_tag(Frame, none) || Frame <- ThreeBuffer]).
 
 learning(_Config) ->
     % Resources
@@ -110,15 +110,15 @@ learning(_Config) ->
     % Assertions
     %% Frame sent from NicTwo directly
     {ok, OneBuffer} = network_interface_card:get_buffer(NicOnePid),
-    ?assertEqual([MsgTwo], OneBuffer),
+    ?assertEqual([MsgTwo], [ethernet:set_trace_tag(Frame, none) || Frame <- OneBuffer]),
 
     %% Frame sent from NicOne as broadcast
     {ok, TwoBuffer} = network_interface_card:get_buffer(NicTwoPid),
-    ?assertEqual([MsgOne], TwoBuffer),
+    ?assertEqual([MsgOne], [ethernet:set_trace_tag(Frame, none) || Frame <- TwoBuffer]),
 
     %% Frame sent from NicOne as broadcast
     {ok, ThreeBuffer} = network_interface_card:get_buffer(NicThreePid),
-    ?assertEqual([MsgOne], ThreeBuffer).
+    ?assertEqual([MsgOne], [ethernet:set_trace_tag(Frame, none) || Frame <- ThreeBuffer]).
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(hauntstack),
