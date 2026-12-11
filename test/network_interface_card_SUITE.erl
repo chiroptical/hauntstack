@@ -24,11 +24,15 @@ basic(_Config) ->
     ?assertEqual({ok, <<0, 0, 0, 1>>}, network_interface_card:get_ip_address(NicOnePid)),
     ok = network_interface_card:connect(NicOnePid, WirePid),
     ok = network_interface_card:connect(NicTwoPid, WirePid),
-    ok = network_interface_card:send(NicOnePid, WirePid, ~"hello world"),
+    {ok, MacOne} = network_interface_card:get_mac(NicOnePid),
+    {ok, MacTwo} = network_interface_card:get_mac(NicTwoPid),
+    {ok, Frame} = ethernet:encode(MacOne, MacTwo, binary:copy(~"a", 46), ethernet:options(ipv4)),
+    ok = network_interface_card:send(NicOnePid, WirePid, Frame),
     {ok, OneBuffer} = network_interface_card:get_buffer(NicOnePid),
     ?assertEqual([], OneBuffer),
     {ok, TwoBuffer} = network_interface_card:get_buffer(NicTwoPid),
-    ?assertEqual([~"hello world"], TwoBuffer).
+    ?assertMatch([_], TwoBuffer),
+    ?assertEqual(ethernet:decode(Frame), ethernet:decode(hd(TwoBuffer))).
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(hauntstack),

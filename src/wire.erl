@@ -69,7 +69,7 @@ disconnect(Endpoint, Wire) ->
 -spec send({Module :: atom(), Endpoint :: pid()}, Wire :: pid(), Msg :: binary()) -> ok.
 send({Module, Endpoint}, Wire, Msg) ->
     Attributes = #{
-        ~"sender.pid" => hauntstack_trace:pid(Endpoint), ~"wire.pid" => hauntstack_trace:pid(Wire)
+        sender_pid => hauntstack_trace:pid(Endpoint), wire_pid => hauntstack_trace:pid(Wire)
     },
     hauntstack_trace:send(Endpoint, Msg, Attributes, fun(Frame) ->
         gen_server:cast(Wire, {send, {Module, Endpoint}, Frame})
@@ -93,19 +93,31 @@ init(Id) ->
 handle_info(_Msg, State) ->
     {noreply, State}.
 
-handle_cast({send, Sender, Msg}, #state{left = {up, Left}, right = {up, Right}} = State) ->
+handle_cast(
+    {send, Sender, Msg}, #state{id = Id, left = {up, Left}, right = {up, Right}} = State
+) ->
     case {Left#link.network_endpoint, Right#link.network_endpoint} of
-        {Sender, Other} -> deliver(Other, Msg, State);
-        {Other, Sender} -> deliver(Other, Msg, State);
-        _ -> ok
+        {Sender, Other} ->
+            deliver(Other, Msg, State);
+        {Other, Sender} ->
+            deliver(Other, Msg, State);
+        _ ->
+            Attributes = #{wire_id => binary:encode_hex(Id), reason => ~"unknown_sender"},
+            hauntstack_trace:with_frame(Msg, ~"wire.send", Attributes, fun(_) ->
+                hauntstack_trace:event(wire_dropped, Attributes)
+            end)
     end,
     {noreply, State};
-handle_cast({send, _, _}, State) ->
+handle_cast({send, _, Msg}, #state{id = Id} = State) ->
+    Attributes = #{wire_id => binary:encode_hex(Id), reason => ~"disconnected"},
+    hauntstack_trace:with_frame(Msg, ~"wire.send", Attributes, fun(_) ->
+        hauntstack_trace:event(wire_dropped, Attributes)
+    end),
     {noreply, State}.
 
 deliver(Endpoint, Msg, #state{id = Id}) ->
     Attributes = #{
-        ~"wire.id" => binary:encode_hex(Id), ~"wire.pid" => hauntstack_trace:pid(self())
+        wire_id => binary:encode_hex(Id), wire_pid => hauntstack_trace:pid(self())
     },
     hauntstack_trace:with_frame(Msg, ~"wire.deliver", Attributes, fun(Frame) ->
         network_endpoint:deliver(Endpoint, self(), Frame)

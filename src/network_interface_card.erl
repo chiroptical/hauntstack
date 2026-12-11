@@ -92,9 +92,9 @@ init({Mac, Ip}) ->
     {ok, #state{mac = Mac, ip_address = Ip, link = down, buffer = []}}.
 
 handle_frame(Wire, Msg, #state{mac = Mac, ip_address = Ip, link = {up, Wire}} = State) ->
-    otel_span:set_attributes(otel_tracer:current_span_ctx(), #{
-        ~"nic.mac" => hauntstack_trace:mac(Mac),
-        ~"nic.ip" => hauntstack_trace:ip(Ip)
+    hauntstack_trace:set_attributes(#{
+        nic_mac => hauntstack_trace:mac(Mac),
+        nic_ip => hauntstack_trace:ip(Ip)
     }),
     case ethernet:decode(Msg) of
         {ok, #frame{dest_mac = Dest, ether_type = Type, payload = Payload}} when
@@ -102,49 +102,73 @@ handle_frame(Wire, Msg, #state{mac = Mac, ip_address = Ip, link = {up, Wire}} = 
         ->
             handle_payload(Type, Payload, Wire, State);
         {ok, _} ->
-            ignore(~"not_my_mac");
-        _ ->
-            ok
+            hauntstack_trace:event(nic_frame_not_for_us, #{
+                reason => ~"Destination MAC is not this NIC's MAC"
+            });
+        {error, Reason} ->
+            hauntstack_trace:event(ethernet_decode_failed, #{
+                reason => atom_to_binary(Reason)
+            })
     end,
     {noreply, State#state{buffer = [Msg | State#state.buffer]}};
 handle_frame(_Wire, _Msg, State) ->
     {noreply, State}.
 
-handle_payload(address_resolution_protocol, Payload, Wire, #state{mac = Mac, ip_address = Ip}) ->
+handle_payload(address_resolution_protocol, Payload, Wire, State) ->
     case address_resolution:decode(Payload) of
-        {ok, {send, SenderMac, SenderIp, _, Ip}} ->
-            hauntstack_trace:event(~"arp.reply.send", #{
-                ~"arp.requester.mac" => hauntstack_trace:mac(SenderMac),
-                ~"arp.requester.ip" => hauntstack_trace:ip(SenderIp)
-            }),
-            {ok, Reply} = address_resolution:reply_frame(Mac, Ip, SenderMac, SenderIp),
-            send(self(), Wire, Reply);
-        {ok, {recv, ReplyMac, ReplyIp, _, Ip}} ->
-            hauntstack_trace:event(~"arp.reply.receive", #{
-                ~"arp.responder.mac" => hauntstack_trace:mac(ReplyMac),
-                ~"arp.responder.ip" => hauntstack_trace:ip(ReplyIp)
-            }),
-            ok;
-        {ok, _} ->
-            ignore(~"not_my_ip");
-        _ ->
-            ok
+        {ok, Arp} -> handle_arp(Arp, Wire, State);
+        {error, _} -> ok
     end;
 handle_payload(_Type, _Payload, _Wire, _State) ->
     ok.
 
-ignore(Reason) ->
-    hauntstack_trace:span(~"nic.ignore", #{~"reason" => Reason}, fun() -> ok end).
+handle_arp({send, SenderMac, SenderIp, _, TargetIp}, Wire, #state{mac = Mac, ip_address = Ip}) ->
+    hauntstack_trace:event(arp_request_receive, #{
+        arp_sender_ip => hauntstack_trace:ip(SenderIp),
+        arp_target_ip => hauntstack_trace:ip(TargetIp)
+    }),
+    case TargetIp of
+        Ip ->
+            hauntstack_trace:event(arp_reply_send, #{
+                arp_requester_mac => hauntstack_trace:mac(SenderMac),
+                arp_requester_ip => hauntstack_trace:ip(SenderIp)
+            }),
+            {ok, Reply} = address_resolution:reply_frame(Mac, Ip, SenderMac, SenderIp),
+            send(self(), Wire, Reply);
+        _ ->
+            hauntstack_trace:event(nic_frame_not_for_us, #{
+                reason => ~"ARP request target IP is not this NIC's IP"
+            })
+    end;
+handle_arp({recv, ReplyMac, ReplyIp, _, Ip}, _Wire, #state{ip_address = Ip}) ->
+    hauntstack_trace:event(arp_reply_receive, #{
+        arp_responder_mac => hauntstack_trace:mac(ReplyMac),
+        arp_responder_ip => hauntstack_trace:ip(ReplyIp)
+    }),
+    ok;
+handle_arp({recv, _, _, _, _}, _Wire, _State) ->
+    hauntstack_trace:event(nic_frame_not_for_us, #{
+        reason => ~"ARP reply target IP is not this NIC's IP"
+    }).
+
+send_arp_request(TargetIp, Wire, #state{mac = Mac, ip_address = Ip}) ->
+    {ok, Frame} = address_resolution:request_frame(Mac, Ip, TargetIp),
+    hauntstack_trace:span(~"arp.request", #{}, fun() ->
+        hauntstack_trace:event(arp_request_send, #{
+            arp_sender_ip => hauntstack_trace:ip(Ip),
+            arp_target_ip => hauntstack_trace:ip(TargetIp)
+        }),
+        send(self(), Wire, Frame)
+    end).
 
 handle_call(get_mac, _From, #state{mac = Mac} = State) ->
     {reply, {ok, Mac}, State};
 handle_call(get_ip_address, _From, State) ->
     {reply, {ok, State#state.ip_address}, State};
 handle_call({request_address, TargetIp, Context}, _From, #state{link = {up, Wire}} = State) ->
-    {ok, Frame} = address_resolution:request_frame(
-        State#state.mac, State#state.ip_address, TargetIp
-    ),
-    {Result, _} = otel_ctx:with_ctx(Context, fun() -> send(self(), Wire, Frame) end),
+    {Result, _} = otel_ctx:with_ctx(Context, fun() ->
+        send_arp_request(TargetIp, Wire, State)
+    end),
     {reply, Result, State};
 handle_call(get_buffer, _From, #state{buffer = Buffer} = State) ->
     {reply, {ok, Buffer}, State};
