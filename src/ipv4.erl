@@ -3,8 +3,7 @@
 
 -export([
     encode/3,
-    decode/1,
-    checksum/1
+    decode/1
 ]).
 
 -type encode_error() :: exceeds_maximum_length.
@@ -91,7 +90,7 @@ encode(SrcAddress, DestAddress, Payload) ->
         <<Header/binary, 0:16, SrcAddress/binary, DestAddress/binary>>,
 
     % 16 bits, 16-bit ones' complement of the ones' complement sum of all 16-bit words in the header
-    Checksum = checksum(HeaderWithoutChecksum),
+    Checksum = internet_checksum:compute(HeaderWithoutChecksum),
 
     Packet =
         <<Header/binary, Checksum:2/binary, SrcAddress/binary, DestAddress/binary, Payload/binary>>,
@@ -109,7 +108,7 @@ decode(
     HeaderWithoutChecksum =
         <<4:4, 5:4, Service:8, TotalLength:16, Fields:48, 0:16, SrcAddress/binary,
             DestAddress/binary>>,
-    ComputedChecksum = checksum(HeaderWithoutChecksum),
+    ComputedChecksum = internet_checksum:compute(HeaderWithoutChecksum),
     case ComputedChecksum of
         Checksum ->
             {ok, #ipv4_datagram{
@@ -122,17 +121,3 @@ decode(<<4:4, Ihl:4, _/binary>>) when Ihl =/= 5 ->
     {error, unsupported_header_length};
 decode(_In) ->
     {error, invalid_ipv4_message}.
-
--spec checksum(Header :: binary()) -> <<_:16>>.
-checksum(Header) ->
-    % draw 16 bit chunks from the Header and sum them
-    WordBytes = byte_size(Header) - byte_size(Header) rem 2,
-    <<Words:WordBytes/binary, _/binary>> = Header,
-    Sum = lists:sum([W || <<W:16>> <:= Words]),
-    Result = fold(bnot fold(Sum) band 16#FFFF),
-    <<Result:16>>.
-
-fold(N) when N > 16#FFFF ->
-    fold((N band 16#FFFF) + (N bsr 16));
-fold(N) ->
-    N.
