@@ -3,7 +3,7 @@
 
 -import_record(address_resolution, [arp_packet]).
 
--export_type([state/0, message_buffer/0, query/0]).
+-export_type([state/0, message_buffer/0, command/0, query/0]).
 -behavior(network_endpoint).
 
 -import_record(ethernet, [frame]).
@@ -25,7 +25,7 @@
     handle_disconnect/2,
     handle_query/2,
     handle_frame/3,
-    handle_call/3,
+    handle_command/2,
     handle_link_down/2,
     init/1
 ]).
@@ -39,9 +39,9 @@ create(<<_:32>> = Ip) ->
 connect(Endpoint, Wire) ->
     wire:connect(Endpoint, Wire).
 
--spec send(pid(), binary()) -> ok | {error, wire_not_connected}.
-send(Endpoint, Frame) ->
-    gen_server:call(Endpoint, {send, Frame, otel_ctx:get_current()}, 5000).
+-spec send(pid(), binary()) -> ok.
+send(Endpoint, Frame) when is_binary(Frame) ->
+    network_endpoint:command(Endpoint, {send, Frame}).
 
 -doc """
 This is useful in tests when encoding ethernet frames
@@ -55,9 +55,9 @@ get_ip_address(Endpoint) ->
     network_endpoint:query(Endpoint, get_ip_address).
 
 -doc "Broadcast an ARP request for TargetIp on the connected wire.".
--spec request_address(pid(), ipv4:address()) -> ok | {error, wire_not_connected}.
+-spec request_address(pid(), ipv4:address()) -> ok.
 request_address(Endpoint, <<_:32>> = TargetIp) ->
-    gen_server:call(Endpoint, {request_address, TargetIp, otel_ctx:get_current()}, 5000).
+    network_endpoint:command(Endpoint, {request_address, TargetIp}).
 
 -spec get_buffer(pid()) -> {ok, message_buffer()}.
 get_buffer(Endpoint) ->
@@ -167,18 +167,22 @@ send_arp_request(TargetIp, Wire, #state{mac = Mac, ip_address = Ip}) ->
         wire:send(Wire, Frame)
     end).
 
-handle_call({send, _, _}, _From, #state{link = down} = State) ->
-    {reply, {error, wire_not_connected}, State};
-handle_call({send, Frame, Context}, _From, #state{link = {up, Connection}} = State) ->
-    {ok, _} = otel_ctx:with_ctx(Context, fun() -> wire:send(Connection, Frame) end),
-    {reply, ok, State};
-handle_call({request_address, _TargetIp, _Context}, _From, #state{link = down} = State) ->
-    {reply, {error, wire_not_connected}, State};
-handle_call({request_address, TargetIp, Context}, _From, #state{link = {up, Wire}} = State) ->
-    {Result, _} = otel_ctx:with_ctx(Context, fun() ->
-        send_arp_request(TargetIp, Wire, State)
+-type command() :: {send, binary()} | {request_address, ipv4:address()}.
+
+-spec handle_command(command(), state()) -> state().
+handle_command({Command, _}, #state{link = down, mac = Mac} = State) when
+    Command =:= send; Command =:= request_address
+->
+    hauntstack_trace:span(~"nic.send", #{nic_mac => hauntstack_trace:mac(Mac)}, fun() ->
+        hauntstack_trace:event(nic_dropped, #{reason => ~"disconnected"})
     end),
-    {reply, Result, State}.
+    State;
+handle_command({send, Frame}, #state{link = {up, Connection}} = State) ->
+    ok = wire:send(Connection, Frame),
+    State;
+handle_command({request_address, TargetIp}, #state{link = {up, Connection}} = State) ->
+    ok = send_arp_request(TargetIp, Connection, State),
+    State.
 
 -type query() :: get_mac | get_ip_address | get_buffer.
 

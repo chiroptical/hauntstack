@@ -10,6 +10,28 @@ Interconnection (OSI)][osi] model via haunted hardware. A haunted piece of
 hardware is unpredictable and may fail in many ways. My understanding is that
 these layers are supposed to be robust even in these conditions.
 
+# Network endpoints
+
+Each NIC and switch runs in its own `network_endpoint` process. Connect an
+endpoint by PID and keep the returned handle for `wire:disconnect/1`. Each
+attachment has a unique handle, even if both ends connect to the same switch.
+
+```erlang
+{ok, Wire} = wire:create(),
+{ok, A} = network_interface_card:create(<<1:32>>),
+{ok, B} = network_interface_card:create(<<2:32>>),
+{ok, LinkA} = wire:connect(A, Wire),
+{ok, LinkB} = wire:connect(B, Wire),
+ok = network_interface_card:request_address(A, <<2:32>>).
+```
+
+Topology calls report whether a connection changed. NIC sends and ARP
+requests are casts. They return `ok` without waiting for the NIC to
+transmit or the peer to receive the frame. A disconnected NIC drops outgoing traffic.
+Queries such as `get_buffer/1` return a snapshot. In tests, use
+`wait_for:dispatch(A)` before `wait_for:delivery(Wire)` to synchronize with
+the outbound request before reading B's buffer.
+
 # Tracing
 
 Ordinary runs start the OpenTelemetry API. A send starts a trace when there is

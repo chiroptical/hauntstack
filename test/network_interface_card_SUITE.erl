@@ -24,13 +24,15 @@ all() ->
 request_while_disconnected(_Config) ->
     {ok, Nic} = network_interface_card:create(<<1:32>>),
     Target = <<2:32>>,
-    ?assertEqual({error, wire_not_connected}, network_interface_card:request_address(Nic, Target)),
+    ok = network_interface_card:request_address(Nic, Target),
+    ok = wait_for:dispatch(Nic),
 
     {ok, Wire} = wire:create(),
     {ok, Peer} = network_interface_card:create(Target),
     {ok, _} = network_interface_card:connect(Nic, Wire),
     {ok, _} = network_interface_card:connect(Peer, Wire),
     ok = network_interface_card:request_address(Nic, Target),
+    ok = wait_for:dispatch(Nic),
     ok = wait_for:delivery(Wire),
     {ok, [Frame]} = network_interface_card:get_buffer(Peer),
     ?assertMatch(
@@ -49,6 +51,7 @@ basic(_Config) ->
     {ok, MacTwo} = network_interface_card:get_mac(NicTwoPid),
     {ok, Frame} = ethernet:encode(MacOne, MacTwo, binary:copy(~"a", 46), ethernet:options(ipv4)),
     ok = network_interface_card:send(NicOnePid, Frame),
+    ok = wait_for:dispatch(NicOnePid),
     ok = wait_for:delivery(WirePid),
     {ok, [Received]} = network_interface_card:get_buffer(NicTwoPid),
     {ok, OneBuffer} = network_interface_card:get_buffer(NicOnePid),

@@ -63,7 +63,8 @@ connect_nic(Switch, Ip) ->
 
 send_frame(Nic, Src, Dest) ->
     {ok, Frame} = ethernet:encode(Src, Dest, <<0:368>>, ethernet:options(ipv4)),
-    network_interface_card:send(Nic, Frame).
+    ok = network_interface_card:send(Nic, Frame),
+    wait_for:dispatch(Nic).
 
 loop(_Config) ->
     {ok, Switch} = multiport_switch:create(2),
@@ -111,6 +112,7 @@ broadcast(_Config) ->
         SrcMac, DestMac, crypto:strong_rand_bytes(46), ethernet:options(ipv4)
     ),
     ok = network_interface_card:send(NicOnePid, Msg),
+    ok = wait_for:dispatch(NicOnePid),
 
     ok = wait_for:forwarding([WireOnePid], SwitchPid, [WireTwoPid, WireThreePid]),
 
@@ -160,10 +162,12 @@ learning(_Config) ->
 
     % Learn the source and flood the unknown unicast to both other ports.
     ok = network_interface_card:send(NicOnePid, MsgOne),
+    ok = wait_for:dispatch(NicOnePid),
     ok = wait_for:forwarding([WireOnePid], SwitchPid, [WireTwoPid, WireThreePid]),
 
     % Forward the reply only to the learned port.
     ok = network_interface_card:send(NicTwoPid, MsgTwo),
+    ok = wait_for:dispatch(NicTwoPid),
     ok = wait_for:forwarding([WireTwoPid], SwitchPid, [WireOnePid, WireThreePid]),
 
     % Assertions
