@@ -11,8 +11,13 @@ write code like,
 {ok, Wire} = wire:create(),
 {ok, Nic} = network_interface_card:create(<<0, 0, 0, 1>>),
 ok = network_interface_card:connect(Nic, Wire),
-ok = network_interface_card:send(Nic, Wire, ~"hello world"),
-...
+{ok, Peer} = network_interface_card:create(<<0, 0, 0, 2>>),
+ok = network_interface_card:connect(Peer, Wire),
+{ok, SrcMac} = network_interface_card:get_mac(Nic),
+{ok, DestMac} = network_interface_card:get_mac(Peer),
+Payload = <<"hello world", 0:280>>,
+{ok, Frame} = ethernet:encode(SrcMac, DestMac, Payload, ethernet:options(ipv4)),
+ok = network_interface_card:send(Nic, Wire, Frame).
 ```
 
 # Future considerations
