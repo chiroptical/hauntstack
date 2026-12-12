@@ -61,7 +61,7 @@ fresh reply sent through `wire:send/2` inherits that span.
     - [x] Broadcast request and unicast reply frames with 46-byte padded payloads
     - [ ] Test: three nodes (A -> B, A -> C), A broadcasts ARP, B responds ARP
 - [ ] ICMP
-    - [ ] Codec
+    - [x] Codec (echo only)
         - Type - 8 bits
         - Code - 8 bits
         - Checksum - 16 bits, same checksum as IPv4 packet
