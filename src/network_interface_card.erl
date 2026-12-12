@@ -31,6 +31,7 @@
     start_link/2,
     handle_frame/3,
     handle_call/3,
+    handle_link_down/2,
     init/1
 ]).
 
@@ -192,11 +193,14 @@ handle_call({request_address, TargetIp, Context}, _From, #state{link = {up, Wire
     {reply, Result, State};
 handle_call(get_buffer, _From, #state{buffer = Buffer} = State) ->
     {reply, {ok, Buffer}, State};
-handle_call({disconnect, Connection}, _From, #state{link = {up, Connection}} = State) ->
-    {reply, ok, State#state{link = down}};
-handle_call({disconnect, _Connection}, _From, State) ->
-    {reply, {error, wire_disconnect_failed}, State};
 handle_call({connect, Connection}, _From, #state{link = down} = State) ->
     {reply, ok, State#state{link = {up, Connection}}};
-handle_call({connect, _Connection}, _From, #state{link = {up, _}} = State) ->
-    {reply, {error, wire_connect_failed}, State}.
+handle_call({connect, _}, _From, State) ->
+    {reply, {error, wire_connect_failed}, State};
+handle_call({disconnect, Connection}, _From, #state{link = {up, Connection}} = State) ->
+    {reply, ok, State#state{link = down}};
+handle_call({disconnect, _}, _From, State) ->
+    {reply, {error, wire_disconnect_failed}, State}.
+
+handle_link_down(Connection, #state{link = {up, Connection}} = State) ->
+    {noreply, State#state{link = down}}.

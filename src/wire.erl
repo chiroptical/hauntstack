@@ -8,7 +8,7 @@ The wire drops frames from expired handles or when the other end is down.
 -behavior(gen_server).
 
 -export_type([connection/0, endpoint/0]).
--export([create/0, connect/2, disconnect/1, send/2]).
+-export([create/0, connect/2, disconnect/1, send/2, monitor/1]).
 -export([
     start_link/1, handle_cast/2, handle_info/2, handle_call/3, init/1, code_change/3, terminate/2
 ]).
@@ -44,6 +44,11 @@ connect(Endpoint, Wire) ->
     ok | {error, wire_not_connected | unable_to_disconnect_wire}.
 disconnect(#connection{wire = Wire} = Connection) ->
     gen_server:call(Wire, {disconnect, Connection}, 5000).
+
+-doc "Monitor one attachment. A looped wire has a distinct handle at each port.".
+-spec monitor(connection()) -> reference().
+monitor(#connection{wire = Wire} = Connection) ->
+    erlang:monitor(process, Wire, [{tag, {'DOWN', Connection}}]).
 
 -spec send(connection(), binary()) -> ok.
 send(#connection{wire = Wire, endpoint = {_, Sender}} = Connection, Msg) ->

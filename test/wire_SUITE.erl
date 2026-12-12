@@ -3,6 +3,7 @@
 -include_lib("eunit/include/eunit.hrl").
 
 -export([
+    wire_failure/1,
     stale_connection/1,
     connect_disconnect/1,
     connect_connect/1
@@ -16,10 +17,19 @@
 
 all() ->
     [
+        wire_failure,
         stale_connection,
         connect_disconnect,
         connect_connect
     ].
+
+wire_failure(_Config) ->
+    {ok, Wire} = wire:create(),
+    {ok, Nic} = network_interface_card:create(<<1:32>>),
+    {ok, _} = network_interface_card:connect(Nic, Wire),
+    ok = gen_server:stop(Wire),
+    {ok, Replacement} = wire:create(),
+    {ok, _} = network_interface_card:connect(Nic, Replacement).
 
 stale_connection(_Config) ->
     {ok, Wire} = wire:create(),
