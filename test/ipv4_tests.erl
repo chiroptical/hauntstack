@@ -19,3 +19,14 @@ roundtrip_test() ->
     Payload = ~"roundtrip?",
     {ok, Packet} = ipv4:encode(SrcAddress, DestAddress, Payload),
     ?assertEqual(ipv4:decode(Packet), {ok, {SrcAddress, DestAddress, Payload}}).
+
+datagram_length_test() ->
+    {ok, <<Header:20/binary, "hello">> = Packet} = ipv4:encode(<<1:32>>, <<2:32>>, ~"hello"),
+    ?assertEqual({error, invalid_ipv4_message}, ipv4:decode(<<Header/binary, "hell">>)),
+    ?assertEqual({ok, {<<1:32>>, <<2:32>>, ~"hello"}}, ipv4:decode(<<Packet/binary, 0>>)),
+    ?assertEqual({error, invalid_ipv4_message}, ipv4:decode(header(4, 5, 19))).
+
+header(Version, Ihl, Length) ->
+    Prefix = <<Version:4, Ihl:4, 0, Length:16, 0:48>>,
+    Checksum = ipv4:checksum(<<Prefix/binary, 0:16, 1:32, 2:32>>),
+    <<Prefix/binary, Checksum/binary, 1:32, 2:32>>.

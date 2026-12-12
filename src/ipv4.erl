@@ -91,24 +91,16 @@ encode(SrcAddress, DestAddress, Payload) ->
 -type decode_error() :: invalid_ipv4_message | invalid_ipv4_checksum.
 
 -spec decode(In :: binary()) -> {ok, {binary(), binary(), binary()}} | {error, decode_error()}.
--doc """
-# TODO
-
-- Need encoders/decoders for each field matched from `<<Header:80>>`
-""".
 decode(
-    <<Header:80, Checksum:2/binary, SrcAddress:32, DestAddress:32, Payload/binary>>
+    <<Prefix:16, TotalLength:16, Fields:48, Checksum:2/binary, SrcAddress:4/binary,
+        DestAddress:4/binary, Payload:(TotalLength - 20)/binary, _Padding/binary>>
 ) ->
-    <<_Version:4, _InternetHeaderLength:4, _DifferentiatedServicesCodePoint:6,
-        _ExplicitCongestionNotification:2, _TotalLength:16, _Identification:16, _Reserved:1,
-        _DontFragment:1, _MoreFragments:1, _FragmentOffset:13, _TimeToLive:8, _Protocol:8>> = <<
-        Header:80
-    >>,
-    HeaderWithoutChecksum = <<Header:80, 0:16, SrcAddress:32, DestAddress:32>>,
+    HeaderWithoutChecksum =
+        <<Prefix:16, TotalLength:16, Fields:48, 0:16, SrcAddress/binary, DestAddress/binary>>,
     ComputedChecksum = checksum(HeaderWithoutChecksum),
     case ComputedChecksum of
         Checksum ->
-            {ok, {<<SrcAddress:32>>, <<DestAddress:32>>, Payload}};
+            {ok, {SrcAddress, DestAddress, Payload}};
         _ ->
             {error, invalid_ipv4_checksum}
     end;
