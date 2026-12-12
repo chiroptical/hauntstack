@@ -28,7 +28,7 @@ Ethernet/IPv4 ARP requests and replies.
 ]).
 
 request_frame(SenderMac, SenderIp, TargetIp) ->
-    % The target MAC is unknown. Deliver the request to every NIC on the link.
+    % The target MAC is unknown. Deliver the request to every host on the link.
     BroadcastMac = <<16#FF, 16#FF, 16#FF, 16#FF, 16#FF, 16#FF>>,
     frame(SenderMac, SenderIp, <<0:48>>, TargetIp, request, BroadcastMac).
 

@@ -25,46 +25,46 @@ all() ->
 
 forget_disconnected_port(_Config) ->
     {ok, Switch} = multiport_switch:create(3),
-    {A, WireA, MacA, ConnectionA} = connect_nic(Switch, 1),
-    {B, WireB, MacB, _} = connect_nic(Switch, 2),
-    {C, WireC, MacC, _} = connect_nic(Switch, 3),
+    {A, WireA, MacA, ConnectionA} = connect_host(Switch, 1),
+    {B, WireB, MacB, _} = connect_host(Switch, 2),
+    {C, WireC, MacC, _} = connect_host(Switch, 3),
 
     send_frame(A, MacA, MacB),
     ok = wait_for:forwarding([WireA], Switch, [WireB, WireC]),
-    {ok, [_]} = network_interface_card:get_buffer(B),
+    {ok, [_]} = host:get_buffer(B),
     send_frame(C, MacC, MacA),
     ok = wait_for:forwarding([WireC], Switch, [WireA]),
-    {ok, [_]} = network_interface_card:get_buffer(A),
+    {ok, [_]} = host:get_buffer(A),
 
     ok = wire:disconnect(ConnectionA),
     send_frame(B, MacB, MacA),
     ok = wait_for:forwarding([WireB], Switch, [WireC]),
-    {ok, [_, _]} = network_interface_card:get_buffer(C),
+    {ok, [_, _]} = host:get_buffer(C),
 
-    {D, WireD, _, _} = connect_nic(Switch, 4),
+    {D, WireD, _, _} = connect_host(Switch, 4),
     send_frame(B, MacB, MacA),
     ok = wait_for:forwarding([WireB], Switch, [WireC, WireD]),
-    {ok, [_, _, _]} = network_interface_card:get_buffer(C),
-    {ok, [Flooded]} = network_interface_card:get_buffer(D),
+    {ok, [_, _, _]} = host:get_buffer(C),
+    {ok, [Flooded]} = host:get_buffer(D),
 
     % C's entry must survive A's disconnect.
     send_frame(B, MacB, MacC),
     ok = wait_for:forwarding([WireB], Switch, [WireC, WireD]),
-    {ok, [_, _, _, _]} = network_interface_card:get_buffer(C),
-    ?assertEqual({ok, [Flooded]}, network_interface_card:get_buffer(D)).
+    {ok, [_, _, _, _]} = host:get_buffer(C),
+    ?assertEqual({ok, [Flooded]}, host:get_buffer(D)).
 
-connect_nic(Switch, Ip) ->
-    {ok, Nic} = network_interface_card:create(<<Ip:32>>),
+connect_host(Switch, Ip) ->
+    {ok, Host} = host:create(<<Ip:32>>),
     {ok, Wire} = wire:create(),
     {ok, Connection} = multiport_switch:connect(Switch, Wire),
-    {ok, _} = network_interface_card:connect(Nic, Wire),
-    {ok, Mac} = network_interface_card:get_mac(Nic),
-    {Nic, Wire, Mac, Connection}.
+    {ok, _} = host:connect(Host, Wire),
+    {ok, Mac} = host:get_mac(Host),
+    {Host, Wire, Mac, Connection}.
 
-send_frame(Nic, Src, Dest) ->
+send_frame(Host, Src, Dest) ->
     {ok, Frame} = ethernet:encode(Src, Dest, <<0:368>>, ethernet:options(ipv4)),
-    ok = network_interface_card:send(Nic, Frame),
-    wait_for:dispatch(Nic).
+    ok = host:send(Host, Frame),
+    wait_for:dispatch(Host).
 
 loop(_Config) ->
     {ok, Switch} = multiport_switch:create(2),
@@ -87,41 +87,41 @@ broadcast(_Config) ->
 
     {ok, SwitchPid} = multiport_switch:create(3),
 
-    {ok, NicOnePid} = network_interface_card:create(<<0, 0, 0, 1>>),
-    {ok, NicTwoPid} = network_interface_card:create(<<0, 0, 0, 2>>),
-    {ok, NicThreePid} = network_interface_card:create(<<0, 0, 0, 3>>),
+    {ok, HostOnePid} = host:create(<<0, 0, 0, 1>>),
+    {ok, HostTwoPid} = host:create(<<0, 0, 0, 2>>),
+    {ok, HostThreePid} = host:create(<<0, 0, 0, 3>>),
 
     % Topology
     %% graph LR
-    %%     NicOne -->|WireOne| Switch
-    %%     Switch -->|WireTwo| NicTwo
-    %%     Switch -->|WireThree| NicThree
+    %%     HostOne -->|WireOne| Switch
+    %%     Switch -->|WireTwo| HostTwo
+    %%     Switch -->|WireThree| HostThree
     {ok, _} = multiport_switch:connect(SwitchPid, WireOnePid),
-    {ok, _} = network_interface_card:connect(NicOnePid, WireOnePid),
+    {ok, _} = host:connect(HostOnePid, WireOnePid),
 
     {ok, _} = multiport_switch:connect(SwitchPid, WireTwoPid),
-    {ok, _} = network_interface_card:connect(NicTwoPid, WireTwoPid),
+    {ok, _} = host:connect(HostTwoPid, WireTwoPid),
 
     {ok, _} = multiport_switch:connect(SwitchPid, WireThreePid),
-    {ok, _} = network_interface_card:connect(NicThreePid, WireThreePid),
+    {ok, _} = host:connect(HostThreePid, WireThreePid),
 
     % Transmission
-    {ok, SrcMac} = network_interface_card:get_mac(NicOnePid),
+    {ok, SrcMac} = host:get_mac(HostOnePid),
     DestMac = <<16#FFFFFFFFFFFF:48>>,
     {ok, Msg} = ethernet:encode(
         SrcMac, DestMac, crypto:strong_rand_bytes(46), ethernet:options(ipv4)
     ),
-    ok = network_interface_card:send(NicOnePid, Msg),
-    ok = wait_for:dispatch(NicOnePid),
+    ok = host:send(HostOnePid, Msg),
+    ok = wait_for:dispatch(HostOnePid),
 
     ok = wait_for:forwarding([WireOnePid], SwitchPid, [WireTwoPid, WireThreePid]),
 
     % Assertions
-    {ok, OneBuffer} = network_interface_card:get_buffer(NicOnePid),
+    {ok, OneBuffer} = host:get_buffer(HostOnePid),
     ?assertEqual([], OneBuffer),
-    {ok, TwoBuffer} = network_interface_card:get_buffer(NicTwoPid),
+    {ok, TwoBuffer} = host:get_buffer(HostTwoPid),
     ?assertEqual([Msg], [ethernet:set_trace_tag(Frame, none) || Frame <- TwoBuffer]),
-    {ok, ThreeBuffer} = network_interface_card:get_buffer(NicThreePid),
+    {ok, ThreeBuffer} = host:get_buffer(HostThreePid),
     ?assertEqual([Msg], [ethernet:set_trace_tag(Frame, none) || Frame <- ThreeBuffer]).
 
 learning(_Config) ->
@@ -132,27 +132,27 @@ learning(_Config) ->
 
     {ok, SwitchPid} = multiport_switch:create(3),
 
-    {ok, NicOnePid} = network_interface_card:create(<<0, 0, 0, 1>>),
-    {ok, NicTwoPid} = network_interface_card:create(<<0, 0, 0, 2>>),
-    {ok, NicThreePid} = network_interface_card:create(<<0, 0, 0, 3>>),
+    {ok, HostOnePid} = host:create(<<0, 0, 0, 1>>),
+    {ok, HostTwoPid} = host:create(<<0, 0, 0, 2>>),
+    {ok, HostThreePid} = host:create(<<0, 0, 0, 3>>),
 
     % Topology
     %% graph LR
-    %%     NicOne -->|WireOne| Switch
-    %%     Switch -->|WireTwo| NicTwo
-    %%     Switch -->|WireThree| NicThree
+    %%     HostOne -->|WireOne| Switch
+    %%     Switch -->|WireTwo| HostTwo
+    %%     Switch -->|WireThree| HostThree
     {ok, _} = multiport_switch:connect(SwitchPid, WireOnePid),
-    {ok, _} = network_interface_card:connect(NicOnePid, WireOnePid),
+    {ok, _} = host:connect(HostOnePid, WireOnePid),
 
     {ok, _} = multiport_switch:connect(SwitchPid, WireTwoPid),
-    {ok, _} = network_interface_card:connect(NicTwoPid, WireTwoPid),
+    {ok, _} = host:connect(HostTwoPid, WireTwoPid),
 
     {ok, _} = multiport_switch:connect(SwitchPid, WireThreePid),
-    {ok, _} = network_interface_card:connect(NicThreePid, WireThreePid),
+    {ok, _} = host:connect(HostThreePid, WireThreePid),
 
     % Transmission
-    {ok, SrcMac} = network_interface_card:get_mac(NicOnePid),
-    {ok, DestMac} = network_interface_card:get_mac(NicTwoPid),
+    {ok, SrcMac} = host:get_mac(HostOnePid),
+    {ok, DestMac} = host:get_mac(HostTwoPid),
     {ok, MsgOne} = ethernet:encode(
         SrcMac, DestMac, crypto:strong_rand_bytes(46), ethernet:options(ipv4)
     ),
@@ -161,26 +161,26 @@ learning(_Config) ->
     ),
 
     % Learn the source and flood the unknown unicast to both other ports.
-    ok = network_interface_card:send(NicOnePid, MsgOne),
-    ok = wait_for:dispatch(NicOnePid),
+    ok = host:send(HostOnePid, MsgOne),
+    ok = wait_for:dispatch(HostOnePid),
     ok = wait_for:forwarding([WireOnePid], SwitchPid, [WireTwoPid, WireThreePid]),
 
     % Forward the reply only to the learned port.
-    ok = network_interface_card:send(NicTwoPid, MsgTwo),
-    ok = wait_for:dispatch(NicTwoPid),
+    ok = host:send(HostTwoPid, MsgTwo),
+    ok = wait_for:dispatch(HostTwoPid),
     ok = wait_for:forwarding([WireTwoPid], SwitchPid, [WireOnePid, WireThreePid]),
 
     % Assertions
-    %% Frame sent from NicTwo directly
-    {ok, OneBuffer} = network_interface_card:get_buffer(NicOnePid),
+    %% Frame sent from HostTwo directly
+    {ok, OneBuffer} = host:get_buffer(HostOnePid),
     ?assertEqual([MsgTwo], [ethernet:set_trace_tag(Frame, none) || Frame <- OneBuffer]),
 
-    %% Unknown unicast flooded from NicOne
-    {ok, TwoBuffer} = network_interface_card:get_buffer(NicTwoPid),
+    %% Unknown unicast flooded from HostOne
+    {ok, TwoBuffer} = host:get_buffer(HostTwoPid),
     ?assertEqual([MsgOne], [ethernet:set_trace_tag(Frame, none) || Frame <- TwoBuffer]),
 
-    %% Unknown unicast flooded from NicOne
-    {ok, ThreeBuffer} = network_interface_card:get_buffer(NicThreePid),
+    %% Unknown unicast flooded from HostOne
+    {ok, ThreeBuffer} = host:get_buffer(HostThreePid),
     ?assertEqual([MsgOne], [ethernet:set_trace_tag(Frame, none) || Frame <- ThreeBuffer]).
 
 init_per_suite(Config) ->

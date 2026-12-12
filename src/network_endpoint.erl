@@ -4,20 +4,20 @@ Each endpoint runs a device module in a shared gen_server implementation.
 Wires address endpoints by PID. Keep the handle returned by wire:connect/2
 to disconnect that specific attachment with wire:disconnect/1.
 
-The final send returns ok without waiting for the NIC to dispatch the frame.
+The final send returns ok without waiting for the host to dispatch the frame.
 The receiver may still have an empty buffer when the call returns.
 
 ```erlang
 {ok, Wire} = wire:create(),
-{ok, Nic} = network_interface_card:create(<<1:32>>),
-{ok, _} = network_interface_card:connect(Nic, Wire),
-{ok, Peer} = network_interface_card:create(<<2:32>>),
-{ok, _} = network_interface_card:connect(Peer, Wire),
-{ok, SrcMac} = network_interface_card:get_mac(Nic),
-{ok, DestMac} = network_interface_card:get_mac(Peer),
+{ok, Host} = host:create(<<1:32>>),
+{ok, _} = host:connect(Host, Wire),
+{ok, Peer} = host:create(<<2:32>>),
+{ok, _} = host:connect(Peer, Wire),
+{ok, SrcMac} = host:get_mac(Host),
+{ok, DestMac} = host:get_mac(Peer),
 Payload = ~"hello world",
 {ok, Frame} = ethernet:encode(SrcMac, DestMac, Payload, ethernet:options(ipv4)),
-ok = network_interface_card:send(Nic, Frame).
+ok = host:send(Host, Frame).
 ```
 """.
 

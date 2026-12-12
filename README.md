@@ -12,22 +12,22 @@ these layers are supposed to be robust even in these conditions.
 
 # Network endpoints
 
-Each NIC and switch runs in its own `network_endpoint` process. Connect an
+Each host and switch runs in its own `network_endpoint` process. Connect an
 endpoint by PID and keep the returned handle for `wire:disconnect/1`. Each
 attachment has a unique handle, even if both ends connect to the same switch.
 
 ```erlang
 {ok, Wire} = wire:create(),
-{ok, A} = network_interface_card:create(<<1:32>>),
-{ok, B} = network_interface_card:create(<<2:32>>),
+{ok, A} = host:create(<<1:32>>),
+{ok, B} = host:create(<<2:32>>),
 {ok, LinkA} = wire:connect(A, Wire),
 {ok, LinkB} = wire:connect(B, Wire),
-ok = network_interface_card:request_address(A, <<2:32>>).
+ok = host:request_address(A, <<2:32>>).
 ```
 
-Topology calls report whether a connection changed. NIC sends and ARP
-requests are casts. They return `ok` without waiting for the NIC to
-transmit or the peer to receive the frame. A disconnected NIC drops outgoing traffic.
+Topology calls report whether a connection changed. Host sends and ARP
+requests are casts. They return `ok` without waiting for the host to
+transmit or the peer to receive the frame. A disconnected host drops outgoing traffic.
 Queries such as `get_buffer/1` return a snapshot. In tests, use
 `wait_for:dispatch(A)` before `wait_for:delivery(Wire)` to synchronize with
 the outbound request before reading B's buffer.
@@ -49,17 +49,17 @@ fresh reply sent through `wire:send/2` inherits that span.
 
 # Parts
 
-- [x] Two network interface cards (NICs) connected via a perfect wire
+- [x] Two hosts connected via a perfect wire
 - [x] Multi-port switch with learning and flooding
 - [ ] IPv4
     - [x] Basic codec
     - [ ] Fragmentation of packets
-- [ ] ARP
+- [x] ARP
     - [x] Codec
         - https://en.wikipedia.org/wiki/Address_Resolution_Protocol#Packet_structure
     - [x] Fix ethernet.erl to stop using `~"2048"` and use two octets
     - [x] Broadcast request and unicast reply frames with 46-byte padded payloads
-    - [ ] Test: three nodes (A -> B, A -> C), A broadcasts ARP, B responds ARP
+    - [x] Test: three nodes (A -> B, A -> C), A broadcasts ARP, B responds ARP
 - [ ] ICMP
     - [x] Codec (echo only)
         - Type - 8 bits
@@ -68,8 +68,8 @@ fresh reply sent through `wire:send/2` inherits that span.
         - Rest of Header - 32 bits
         - Messages - https://en.wikipedia.org/wiki/Internet_Control_Message_Protocol#Control_messages 
             - Start with echo request/reply
-- [ ] Add host gen_server which owns a NIC
-    - [ ] Test an ARP request/reply between two hosts
+- [ ] Host with a single Ethernet interface
+    - [x] Test an ARP request/reply between two hosts
     - [ ] Test an ICMP echo request/reply between two hosts
 - [ ] Add router network endpoint
     - [ ] ipv4:encode/decode extended to deal with TTL properly

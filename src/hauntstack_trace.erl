@@ -25,8 +25,8 @@
     | arp_request_receive
     | arp_reply_send
     | arp_reply_receive
-    | nic_dropped
-    | nic_frame_not_for_us
+    | host_dropped
+    | host_frame_not_for_us
     | ethernet_decode_failed
     | wire_dropped
     | mac_learned
@@ -37,8 +37,8 @@
     | switch_filtered.
 
 -type attribute() ::
-    nic_mac
-    | nic_ip
+    host_mac
+    | host_ip
     | arp_requester_mac
     | arp_requester_ip
     | arp_responder_mac
@@ -91,8 +91,8 @@ process_attributes(_, Attributes) ->
 attribute_names(Attributes) ->
     maps:fold(fun(Key, Value, Acc) -> Acc#{attribute_name(Key) => Value} end, #{}, Attributes).
 
-attribute_name(nic_mac) -> ~"nic.mac";
-attribute_name(nic_ip) -> ~"nic.ip";
+attribute_name(host_mac) -> ~"host.mac";
+attribute_name(host_ip) -> ~"host.ip";
 attribute_name(arp_requester_mac) -> ~"arp.requester.mac";
 attribute_name(arp_requester_ip) -> ~"arp.requester.ip";
 attribute_name(arp_responder_mac) -> ~"arp.responder.mac";
@@ -116,8 +116,8 @@ event_name(arp_request_send) -> ~"arp.request.send";
 event_name(arp_request_receive) -> ~"arp.request.receive";
 event_name(arp_reply_send) -> ~"arp.reply.send";
 event_name(arp_reply_receive) -> ~"arp.reply.receive";
-event_name(nic_dropped) -> ~"nic.dropped";
-event_name(nic_frame_not_for_us) -> ~"nic.frame.not_for_us";
+event_name(host_dropped) -> ~"host.dropped";
+event_name(host_frame_not_for_us) -> ~"host.frame.not_for_us";
 event_name(ethernet_decode_failed) -> ~"ethernet.decode.failed";
 event_name(wire_dropped) -> ~"wire.dropped";
 event_name(mac_learned) -> ~"mac.learned";
