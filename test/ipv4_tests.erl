@@ -4,17 +4,6 @@
 
 -include_lib("eunit/include/eunit.hrl").
 
-% https://en.wikipedia.org/wiki/Internet_checksum#Examples
-checksum_test() ->
-    Header =
-        <<16#45, 16#00, 16#00, 16#73, 16#00, 16#00, 16#40, 16#00, 16#40, 16#11, 16#00, 16#00, 16#c0,
-            16#a8, 16#00, 16#01, 16#c0, 16#a8, 16#00, 16#c7>>,
-    Checksum = ipv4:checksum(Header),
-    ?assertEqual(<<16#b8, 16#61>>, Checksum).
-
-checksum_ignores_trailing_byte_test() ->
-    ?assertEqual(ipv4:checksum(<<1, 2>>), ipv4:checksum(<<1, 2, 3>>)).
-
 roundtrip_test() ->
     SrcAddress = <<0:32>>,
     DestAddress = <<1:32>>,
@@ -34,7 +23,7 @@ datagram_length_test() ->
 
 header(Version, Ihl, Length) ->
     Prefix = <<Version:4, Ihl:4, 0, Length:16, 0:48>>,
-    Checksum = ipv4:checksum(<<Prefix/binary, 0:16, 1:32, 2:32>>),
+    Checksum = internet_checksum:compute(<<Prefix/binary, 0:16, 1:32, 2:32>>),
     <<Prefix/binary, Checksum/binary, 1:32, 2:32>>.
 
 unsupported_header_test() ->
