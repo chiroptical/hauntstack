@@ -5,7 +5,17 @@ Ethernet/IPv4 ARP requests and replies.
 
 -import_record(ethernet, [frame]).
 
--export_type([encode_error/0, decode_error/0, operation/0]).
+-record #arp_packet{
+    operation :: operation(),
+    sender_mac :: ethernet:mac(),
+    sender_ip :: ipv4:address(),
+    target_mac :: ethernet:mac(),
+    target_ip :: ipv4:address()
+}.
+
+-export_record([arp_packet]).
+
+-export_type([encode_error/0, decode_error/0, operation/0, decode_result/0]).
 
 -export([
     request_frame/3,
@@ -20,10 +30,10 @@ Ethernet/IPv4 ARP requests and replies.
 request_frame(SenderMac, SenderIp, TargetIp) ->
     % The target MAC is unknown. Deliver the request to every NIC on the link.
     BroadcastMac = <<16#FF, 16#FF, 16#FF, 16#FF, 16#FF, 16#FF>>,
-    frame(SenderMac, SenderIp, <<0:48>>, TargetIp, send, BroadcastMac).
+    frame(SenderMac, SenderIp, <<0:48>>, TargetIp, request, BroadcastMac).
 
 reply_frame(SenderMac, SenderIp, TargetMac, TargetIp) ->
-    frame(SenderMac, SenderIp, TargetMac, TargetIp, recv, TargetMac).
+    frame(SenderMac, SenderIp, TargetMac, TargetIp, reply, TargetMac).
 
 frame(SenderMac, SenderIp, TargetMac, TargetIp, Operation, DestMac) ->
     maybe
@@ -40,24 +50,24 @@ decode_frame(Frame) ->
     end.
 
 probe(SrcMacAddr, DestIpAddr) ->
-    encode(SrcMacAddr, <<0:32>>, <<0:48>>, DestIpAddr, send).
+    encode(SrcMacAddr, <<0:32>>, <<0:48>>, DestIpAddr, request).
 
 announce(SrcMacAddr, SrcIpAddr) ->
-    encode(SrcMacAddr, SrcIpAddr, <<0:48>>, SrcIpAddr, send).
+    encode(SrcMacAddr, SrcIpAddr, <<0:48>>, SrcIpAddr, request).
 
 -type encode_error() :: invalid_arp_message.
 
--type operation() :: send | recv.
+-type operation() :: request | reply.
 
 -spec encode_operation(operation()) -> 1 | 2.
 -doc """
-1 for send, 2 for reply
+1 for request, 2 for reply
 """.
-encode_operation(send) -> 1;
-encode_operation(recv) -> 2.
+encode_operation(request) -> 1;
+encode_operation(reply) -> 2.
 
-decode_operation(1) -> {ok, send};
-decode_operation(2) -> {ok, recv};
+decode_operation(1) -> {ok, request};
+decode_operation(2) -> {ok, reply};
 decode_operation(_) -> {error, invalid_arp_message}.
 
 -spec encode(
@@ -99,8 +109,9 @@ encode(_, _, _, _, _) ->
 
 -type decode_error() :: invalid_arp_message.
 
--spec decode(binary()) ->
-    {ok, {operation(), binary(), binary(), binary(), binary()}} | {error, decode_error()}.
+-type decode_result() :: {ok, #arp_packet{}} | {error, decode_error()}.
+
+-spec decode(binary()) -> decode_result().
 decode(
     <<
         % Hardware type (16 bits). Value 1 identifies Ethernet.
@@ -120,7 +131,13 @@ decode(
 ) ->
     maybe
         {ok, Operation} ?= decode_operation(Opcode),
-        {ok, {Operation, SenderMac, SenderIp, TargetMac, TargetIp}}
+        {ok, #arp_packet{
+            operation = Operation,
+            sender_mac = SenderMac,
+            sender_ip = SenderIp,
+            target_mac = TargetMac,
+            target_ip = TargetIp
+        }}
     end;
 decode(_) ->
     {error, invalid_arp_message}.

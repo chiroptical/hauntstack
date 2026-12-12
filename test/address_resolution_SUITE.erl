@@ -1,5 +1,9 @@
 -module(address_resolution_SUITE).
 
+-import_record(address_resolution, [arp_packet]).
+
+-import_record(frame_trace, [trace_tag]).
+
 -include_lib("stdlib/include/assert.hrl").
 
 -export([
@@ -30,23 +34,36 @@ broadcast_request_gets_unicast_reply_from_target(_Config) ->
     {ok, MacA} = network_interface_card:get_mac(A),
     {ok, Frame} = address_resolution:request_frame(MacA, IpA, IpB),
     TraceId = 12345,
-    ok = network_interface_card:send(A, WireA, ethernet:set_trace_tag(Frame, {1, TraceId, 1})),
+    Tag = #trace_tag{flags = 1, trace_id = TraceId, parent_id = 1},
+    ok = network_interface_card:send(A, WireA, ethernet:set_trace_tag(Frame, Tag)),
     wait_for:forwarding([WireA], Switch, [WireB, WireC]),
 
     {ok, [Request]} = network_interface_card:get_buffer(B),
     {ok, [Flooded]} = network_interface_card:get_buffer(C),
-    ?assertMatch({_, TraceId, _}, ethernet:trace_tag(Request)),
+    ?assertMatch(#trace_tag{trace_id = TraceId}, ethernet:trace_tag(Request)),
     ?assertEqual(ethernet:decode(Request), ethernet:decode(Flooded)),
 
     wait_for:forwarding([WireB, WireC], Switch, [WireA, WireB, WireC]),
 
     {ok, [Reply]} = network_interface_card:get_buffer(A),
-    ?assertMatch({_, TraceId, _}, ethernet:trace_tag(Reply)),
+    ?assertMatch(#trace_tag{trace_id = TraceId}, ethernet:trace_tag(Reply)),
     UnknownTargetMac = <<0:48>>,
-    ExpectedRequest = {send, MacA, IpA, UnknownTargetMac, IpB},
+    ExpectedRequest = #arp_packet{
+        operation = request,
+        sender_mac = MacA,
+        sender_ip = IpA,
+        target_mac = UnknownTargetMac,
+        target_ip = IpB
+    },
     {ok, DecodedRequest} = address_resolution:decode_frame(Request),
     ?assertEqual(ExpectedRequest, DecodedRequest),
-    {ok, {recv, ResolvedMac, IpB, MacA, IpA}} = address_resolution:decode_frame(Reply),
+    {ok, #arp_packet{
+        operation = reply,
+        sender_mac = ResolvedMac,
+        sender_ip = IpB,
+        target_mac = MacA,
+        target_ip = IpA
+    }} = address_resolution:decode_frame(Reply),
     ?assertEqual({ok, ResolvedMac}, network_interface_card:get_mac(B)),
     ?assertEqual({ok, [Request]}, network_interface_card:get_buffer(B)),
     ?assertEqual({ok, [Flooded]}, network_interface_card:get_buffer(C)).

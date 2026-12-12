@@ -11,8 +11,13 @@ write code like,
 {ok, Wire} = wire:create(),
 {ok, Nic} = network_interface_card:create(<<0, 0, 0, 1>>),
 ok = network_interface_card:connect(Nic, Wire),
-ok = network_interface_card:send(Nic, Wire, ~"hello world"),
-...
+{ok, Peer} = network_interface_card:create(<<0, 0, 0, 2>>),
+ok = network_interface_card:connect(Peer, Wire),
+{ok, SrcMac} = network_interface_card:get_mac(Nic),
+{ok, DestMac} = network_interface_card:get_mac(Peer),
+Payload = <<"hello world", 0:280>>,
+{ok, Frame} = ethernet:encode(SrcMac, DestMac, Payload, ethernet:options(ipv4)),
+ok = network_interface_card:send(Nic, Wire, Frame).
 ```
 
 # Future considerations
@@ -51,38 +56,38 @@ disconnect(Endpoint, Wire) ->
 
 -doc """
 A synchronous callback for a network endpoint to determine how it wants to store
-the wire's process identifier.
+the wire and the side attached to this endpoint.
 """.
--callback on_connect(Endpoint :: pid(), Wire :: pid()) -> Reply :: term().
+-callback on_connect(Endpoint :: pid(), Connection :: wire:connection()) -> Reply :: term().
 
 -doc """
 A synchronous callback for a network endpoint to drop its' knowledge of a
 previously connected wire.
 """.
--callback on_disconnect(Endpoint :: pid(), Wire :: pid()) -> Reply :: term().
+-callback on_disconnect(Endpoint :: pid(), Connection :: wire:connection()) -> Reply :: term().
 
 -doc """
 An asynchronous call to `wire:send/3`, most implementations of this callback
 will be,
 
 ```erlang
-send(Endpoint, Wire, Msg) ->
-    wire:send({?MODULE, Endpoint}, Wire, Msg).
+send(Endpoint, Connection, Msg) ->
+    wire:send({?MODULE, Endpoint}, Connection, Msg).
 ```
 """.
--callback send(Endpoint :: pid(), Wire :: pid(), Msg :: binary()) -> ok.
+-callback send(Endpoint :: pid(), Connection :: wire:connection(), Msg :: binary()) -> ok.
 
 -doc """
 An asynchronous callback to handle a message transmitted over a wire.
 """.
--callback on_receive(Endpoint :: pid(), Wire :: pid(), Msg :: binary()) -> ok.
+-callback on_receive(Endpoint :: pid(), Connection :: wire:connection(), Msg :: binary()) -> ok.
 
 %% Endpoints started with start_link/2 get a receive span around handle_frame/3.
 -callback init(term()) -> {ok, term()}.
--callback handle_frame(pid(), binary(), State :: term()) -> {noreply, term()}.
+-callback handle_frame(wire:connection(), binary(), State :: term()) -> {noreply, term()}.
 -callback handle_call(term(), gen_server:from(), State :: term()) -> {reply, term(), term()}.
 
--record(state, {module :: module(), data :: term()}).
+-record #state{module :: module(), data :: term()}.
 -type state() :: #state{}.
 
 start_link(Module, Args) ->

@@ -12,10 +12,19 @@
 -export_type([
     encode_error/0,
     decode_error/0,
+    decode_result/0,
     address/0
 ]).
 
 -type address() :: <<_:32>>.
+
+-record #ipv4_datagram{
+    src_address :: address(),
+    dest_address :: address(),
+    payload :: binary()
+}.
+
+-export_record([ipv4_datagram]).
 
 -spec encode(SrcAddress :: address(), DestAddress :: address(), Payload :: binary()) ->
     {ok, binary()} | {error, encode_error()}.
@@ -88,30 +97,29 @@ encode(SrcAddress, DestAddress, Payload) ->
         <<Header/binary, Checksum:2/binary, SrcAddress/binary, DestAddress/binary, Payload/binary>>,
     {ok, Packet}.
 
--type decode_error() :: invalid_ipv4_message | invalid_ipv4_checksum.
+-type decode_error() :: invalid_ipv4_message | invalid_ipv4_checksum | unsupported_header_length.
 
--spec decode(In :: binary()) -> {ok, {binary(), binary(), binary()}} | {error, decode_error()}.
--doc """
-# TODO
+-type decode_result() :: {ok, #ipv4_datagram{}} | {error, decode_error()}.
 
-- Need encoders/decoders for each field matched from `<<Header:80>>`
-""".
+-spec decode(In :: binary()) -> decode_result().
 decode(
-    <<Header:80, Checksum:2/binary, SrcAddress:32, DestAddress:32, Payload/binary>>
+    <<4:4, 5:4, Service:8, TotalLength:16, Fields:48, Checksum:2/binary, SrcAddress:4/binary,
+        DestAddress:4/binary, Payload:(TotalLength - 20)/binary, _Padding/binary>>
 ) ->
-    <<_Version:4, _InternetHeaderLength:4, _DifferentiatedServicesCodePoint:6,
-        _ExplicitCongestionNotification:2, _TotalLength:16, _Identification:16, _Reserved:1,
-        _DontFragment:1, _MoreFragments:1, _FragmentOffset:13, _TimeToLive:8, _Protocol:8>> = <<
-        Header:80
-    >>,
-    HeaderWithoutChecksum = <<Header:80, 0:16, SrcAddress:32, DestAddress:32>>,
+    HeaderWithoutChecksum =
+        <<4:4, 5:4, Service:8, TotalLength:16, Fields:48, 0:16, SrcAddress/binary,
+            DestAddress/binary>>,
     ComputedChecksum = checksum(HeaderWithoutChecksum),
     case ComputedChecksum of
         Checksum ->
-            {ok, {<<SrcAddress:32>>, <<DestAddress:32>>, Payload}};
+            {ok, #ipv4_datagram{
+                src_address = SrcAddress, dest_address = DestAddress, payload = Payload
+            }};
         _ ->
             {error, invalid_ipv4_checksum}
     end;
+decode(<<4:4, Ihl:4, _/binary>>) when Ihl =/= 5 ->
+    {error, unsupported_header_length};
 decode(_In) ->
     {error, invalid_ipv4_message}.
 

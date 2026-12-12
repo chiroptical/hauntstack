@@ -3,6 +3,8 @@
 -include_lib("eunit/include/eunit.hrl").
 
 -export([
+    forget_disconnected_port/1,
+    loop/1,
     broadcast/1,
     learning/1
 ]).
@@ -15,9 +17,65 @@
 
 all() ->
     [
+        forget_disconnected_port,
+        loop,
         broadcast,
         learning
     ].
+
+forget_disconnected_port(_Config) ->
+    {ok, Switch} = multiport_switch:create(3),
+    {A, WireA, MacA} = connect_nic(Switch, 1),
+    {B, WireB, MacB} = connect_nic(Switch, 2),
+    {C, WireC, MacC} = connect_nic(Switch, 3),
+
+    send_frame(A, WireA, MacA, MacB),
+    ok = wait_for:forwarding([WireA], Switch, [WireB, WireC]),
+    {ok, [_]} = network_interface_card:get_buffer(B),
+    send_frame(C, WireC, MacC, MacA),
+    ok = wait_for:forwarding([WireC], Switch, [WireA]),
+    {ok, [_]} = network_interface_card:get_buffer(A),
+
+    ok = multiport_switch:disconnect(Switch, WireA),
+    send_frame(B, WireB, MacB, MacA),
+    ok = wait_for:forwarding([WireB], Switch, [WireC]),
+    {ok, [_, _]} = network_interface_card:get_buffer(C),
+
+    {D, WireD, _} = connect_nic(Switch, 4),
+    send_frame(B, WireB, MacB, MacA),
+    ok = wait_for:forwarding([WireB], Switch, [WireC, WireD]),
+    {ok, [_, _, _]} = network_interface_card:get_buffer(C),
+    {ok, [Flooded]} = network_interface_card:get_buffer(D),
+
+    % C's entry must survive A's disconnect.
+    send_frame(B, WireB, MacB, MacC),
+    ok = wait_for:forwarding([WireB], Switch, [WireC, WireD]),
+    {ok, [_, _, _, _]} = network_interface_card:get_buffer(C),
+    ?assertEqual({ok, [Flooded]}, network_interface_card:get_buffer(D)).
+
+connect_nic(Switch, Ip) ->
+    {ok, Nic} = network_interface_card:create(<<Ip:32>>),
+    {ok, Wire} = wire:create(),
+    ok = multiport_switch:connect(Switch, Wire),
+    ok = network_interface_card:connect(Nic, Wire),
+    {ok, Mac} = network_interface_card:get_mac(Nic),
+    {Nic, Wire, Mac}.
+
+send_frame(Nic, Wire, Src, Dest) ->
+    {ok, Frame} = ethernet:encode(Src, Dest, <<0:368>>, ethernet:options(ipv4)),
+    network_interface_card:send(Nic, Wire, Frame).
+
+loop(_Config) ->
+    {ok, Switch} = multiport_switch:create(2),
+    {ok, Wire} = wire:create(),
+    {ok, Other} = wire:create(),
+    ok = multiport_switch:connect(Switch, Wire),
+    ok = multiport_switch:connect(Switch, Wire),
+    ?assertEqual({error, unable_to_connect_wire}, multiport_switch:connect(Switch, Other)),
+    ok = multiport_switch:disconnect(Switch, Wire),
+    ok = multiport_switch:connect(Switch, Other),
+    ok = multiport_switch:disconnect(Switch, Wire),
+    ok = multiport_switch:connect(Switch, Other).
 
 broadcast(_Config) ->
     % Resources
@@ -47,7 +105,7 @@ broadcast(_Config) ->
 
     % Transmission
     {ok, SrcMac} = network_interface_card:get_mac(NicOnePid),
-    {ok, DestMac} = network_interface_card:get_mac(NicTwoPid),
+    DestMac = <<16#FFFFFFFFFFFF:48>>,
     {ok, Msg} = ethernet:encode(
         SrcMac, DestMac, crypto:strong_rand_bytes(46), ethernet:options(ipv4)
     ),
@@ -99,11 +157,11 @@ learning(_Config) ->
         DestMac, SrcMac, crypto:strong_rand_bytes(46), ethernet:options(ipv4)
     ),
 
-    % Source will be saved in the CAM table and then broadcast
+    % Learn the source and flood the unknown unicast to both other ports.
     ok = network_interface_card:send(NicOnePid, WireOnePid, MsgOne),
     ok = wait_for:forwarding([WireOnePid], SwitchPid, [WireTwoPid, WireThreePid]),
 
-    % Known destination, no broadcast!
+    % Forward the reply only to the learned port.
     ok = network_interface_card:send(NicTwoPid, WireTwoPid, MsgTwo),
     ok = wait_for:forwarding([WireTwoPid], SwitchPid, [WireOnePid, WireThreePid]),
 
@@ -112,11 +170,11 @@ learning(_Config) ->
     {ok, OneBuffer} = network_interface_card:get_buffer(NicOnePid),
     ?assertEqual([MsgTwo], [ethernet:set_trace_tag(Frame, none) || Frame <- OneBuffer]),
 
-    %% Frame sent from NicOne as broadcast
+    %% Unknown unicast flooded from NicOne
     {ok, TwoBuffer} = network_interface_card:get_buffer(NicTwoPid),
     ?assertEqual([MsgOne], [ethernet:set_trace_tag(Frame, none) || Frame <- TwoBuffer]),
 
-    %% Frame sent from NicOne as broadcast
+    %% Unknown unicast flooded from NicOne
     {ok, ThreeBuffer} = network_interface_card:get_buffer(NicThreePid),
     ?assertEqual([MsgOne], [ethernet:set_trace_tag(Frame, none) || Frame <- ThreeBuffer]).
 
