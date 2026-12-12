@@ -11,6 +11,7 @@
 %% public exports
 -export([
     create/1,
+    send/2,
     get_mac/1,
     get_ip_address/1,
     request_address/2,
@@ -20,8 +21,6 @@
 %% network_endpoint exports
 -export([
     connect/2,
-    disconnect/2,
-    send/3,
     on_connect/2,
     on_disconnect/2,
     on_receive/3
@@ -42,19 +41,9 @@ create(<<_:32>> = Ip) ->
 connect(Endpoint, Wire) ->
     wire:connect({?MODULE, Endpoint}, Wire).
 
-disconnect(Endpoint, Wire) ->
-    wire:disconnect({?MODULE, Endpoint}, Wire).
-
--spec send
-    (pid(), pid(), binary()) -> ok | {error, wire_not_connected};
-    (pid(), wire:connection(), binary()) -> ok.
-send(Endpoint, Wire, Msg) when is_pid(Wire) ->
-    maybe
-        {ok, Connection} ?= gen_server:call(Endpoint, {connection, Wire}, 5000),
-        send(Endpoint, Connection, Msg)
-    end;
-send(Endpoint, {_, _} = Connection, Msg) ->
-    wire:send({?MODULE, Endpoint}, Connection, Msg).
+-spec send(pid(), binary()) -> ok | {error, wire_not_connected}.
+send(Endpoint, Frame) ->
+    gen_server:call(Endpoint, {send, Frame, otel_ctx:get_current()}, 5000).
 
 on_connect(Endpoint, Wire) ->
     gen_server:call(Endpoint, {connect, Wire}, 5000).
@@ -168,7 +157,7 @@ handle_arp_request(
                 arp_requester_ip => hauntstack_trace:ip(SenderIp)
             }),
             {ok, Reply} = address_resolution:reply_frame(Mac, Ip, SenderMac, SenderIp),
-            send(self(), Wire, Reply);
+            wire:send(Wire, Reply);
         _ ->
             hauntstack_trace:event(nic_frame_not_for_us, #{
                 reason => ~"ARP request target IP is not this NIC's IP"
@@ -182,13 +171,14 @@ send_arp_request(TargetIp, Wire, #state{mac = Mac, ip_address = Ip}) ->
             arp_sender_ip => hauntstack_trace:ip(Ip),
             arp_target_ip => hauntstack_trace:ip(TargetIp)
         }),
-        send(self(), Wire, Frame)
+        wire:send(Wire, Frame)
     end).
 
-handle_call({connection, Wire}, _From, #state{link = {up, {Wire, _} = Connection}} = State) ->
-    {reply, {ok, Connection}, State};
-handle_call({connection, _Wire}, _From, State) ->
+handle_call({send, _, _}, _From, #state{link = down} = State) ->
     {reply, {error, wire_not_connected}, State};
+handle_call({send, Frame, Context}, _From, #state{link = {up, Connection}} = State) ->
+    {ok, _} = otel_ctx:with_ctx(Context, fun() -> wire:send(Connection, Frame) end),
+    {reply, ok, State};
 handle_call(get_mac, _From, #state{mac = Mac} = State) ->
     {reply, {ok, Mac}, State};
 handle_call(get_ip_address, _From, State) ->
@@ -202,17 +192,11 @@ handle_call({request_address, TargetIp, Context}, _From, #state{link = {up, Wire
     {reply, Result, State};
 handle_call(get_buffer, _From, #state{buffer = Buffer} = State) ->
     {reply, {ok, Buffer}, State};
-handle_call({disconnect, Wire}, _From, #state{link = Link} = State) ->
-    case Link of
-        {up, Wire} ->
-            {reply, ok, State#state{link = down}};
-        _ ->
-            {reply, {error, wire_disconnect_failed}, State}
-    end;
-handle_call({connect, Wire}, _From, #state{link = Link} = State) ->
-    case Link of
-        down ->
-            {reply, ok, State#state{link = {up, Wire}}};
-        {up, _} ->
-            {reply, {error, wire_connect_failed}, State}
-    end.
+handle_call({disconnect, Connection}, _From, #state{link = {up, Connection}} = State) ->
+    {reply, ok, State#state{link = down}};
+handle_call({disconnect, _Connection}, _From, State) ->
+    {reply, {error, wire_disconnect_failed}, State};
+handle_call({connect, Connection}, _From, #state{link = down} = State) ->
+    {reply, ok, State#state{link = {up, Connection}}};
+handle_call({connect, _Connection}, _From, #state{link = {up, _}} = State) ->
+    {reply, {error, wire_connect_failed}, State}.

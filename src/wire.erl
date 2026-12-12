@@ -1,53 +1,31 @@
 -module(wire).
 -moduledoc """
-A wire represents a connection between two network endpoints, e.g. network
-interface cards NICs.
-
-The connection has a `left` and `right` side, each can be `down` or `up`. The
-sides have no semantic meaning they are used to determine the directionality of
-data tranmission. For example, a frame sent to the left side will be received on
-the right side.
-
-All networking messages should use `wire:send/3` to relay information. These are
-asynchronous messages and only do anything if both sides are plugged in and the
-network endpoint `pid()` matches one of the sides.
-
-A wire can be connected to anything that implements the `network_endpoint`
-behavior.
-
-# Future considerations
-
-Add `connect/3` to connect both sides of a wire at once.
+A wire connects two network endpoints. Each attachment gets its own handle,
+even when both ends connect to the same switch. Sending is asynchronous.
+The wire drops frames from expired handles or when the other end is down.
 """.
 
 -behavior(gen_server).
 
-%% Public types
--export_type([
-    connection/0,
-    link_status/0
-]).
-
--type connection() :: {pid(), left | right}.
-
-%% Public exports
+-export_type([connection/0, endpoint/0]).
+-export([create/0, connect/2, disconnect/1, send/2]).
 -export([
-    create/0,
-    connect/2,
-    disconnect/2,
-    send/3
+    start_link/1, handle_cast/2, handle_info/2, handle_call/3, init/1, code_change/3, terminate/2
 ]).
 
-%% 'gen_server' exports
--export([
-    start_link/1,
-    handle_cast/2,
-    handle_info/2,
-    handle_call/3,
-    init/1,
-    code_change/3,
-    terminate/2
-]).
+-type endpoint() :: {module(), pid()}.
+
+-record #connection{
+    wire :: pid(),
+    endpoint :: endpoint(),
+    reference :: reference()
+}.
+
+-opaque connection() :: #connection{}.
+-type link_status() :: down | {up, #connection{}}.
+
+-record #state{id :: binary(), left :: link_status(), right :: link_status()}.
+-type state() :: #state{}.
 
 create() ->
     Id = crypto:strong_rand_bytes(6),
@@ -57,41 +35,24 @@ create() ->
 start_link(Id) ->
     gen_server:start_link(?MODULE, Id, []).
 
--spec connect({Module :: atom(), Endpoint :: pid()}, Wire :: pid()) -> Reply :: term().
-connect({Module, Endpoint}, Wire) ->
-    gen_server:call(Wire, {connect, {Module, Endpoint}}, 5000).
+-spec connect(endpoint(), pid()) ->
+    {ok, connection()} | {error, wire_fully_connected | unable_to_connect_wire}.
+connect(Endpoint, Wire) ->
+    gen_server:call(Wire, {connect, Endpoint}, 5000).
 
--spec disconnect({Module :: atom(), Endpoint :: pid()}, Wire :: pid()) -> Reply :: term().
-disconnect(Endpoint, Wire) ->
-    try
-        gen_server:call(Wire, {disconnect, Endpoint}, 5000)
-    catch
-        exit:{noproc, _} ->
-            case network_endpoint:notify_disconnect(Endpoint, {Wire, left}) of
-                ok -> ok;
-                {error, _} -> network_endpoint:notify_disconnect(Endpoint, {Wire, right})
-            end
-    end.
+-spec disconnect(connection()) ->
+    ok | {error, wire_not_connected | unable_to_disconnect_wire}.
+disconnect(#connection{wire = Wire} = Connection) ->
+    gen_server:call(Wire, {disconnect, Connection}, 5000).
 
--spec send({Module :: atom(), Endpoint :: pid()}, Connection :: connection(), Msg :: binary()) ->
-    ok.
-send({Module, Endpoint}, {Wire, Side}, Msg) ->
+-spec send(connection(), binary()) -> ok.
+send(#connection{wire = Wire, endpoint = {_, Sender}} = Connection, Msg) ->
     Attributes = #{
-        sender_pid => hauntstack_trace:pid(Endpoint), wire_pid => hauntstack_trace:pid(Wire)
+        sender_pid => hauntstack_trace:pid(Sender), wire_pid => hauntstack_trace:pid(Wire)
     },
-    hauntstack_trace:send(Endpoint, Msg, Attributes, fun(Frame) ->
-        gen_server:cast(Wire, {send, {Module, Endpoint}, Side, Frame})
+    hauntstack_trace:send(Sender, Msg, Attributes, fun(Frame) ->
+        gen_server:cast(Wire, {send, Connection, Frame})
     end).
-
--record #link{
-    network_endpoint :: {Module :: atom(), Endpoint :: pid()}
-}.
-
--type link_status() :: down | {up, #link{}}.
-
--record #state{id :: binary(), left :: link_status(), right :: link_status()}.
-
--type state() :: #state{}.
 
 -spec init(binary()) -> {ok, state()}.
 init(Id) ->
@@ -101,65 +62,58 @@ init(Id) ->
 handle_info(_Msg, State) ->
     {noreply, State}.
 
-handle_cast(
-    {send, Sender, Side, Msg}, #state{id = Id, left = {up, Left}, right = {up, Right}} = State
-) ->
-    case {Side, Left#link.network_endpoint, Right#link.network_endpoint} of
-        {left, Sender, Other} ->
-            deliver(Other, right, Msg, State);
-        {right, Other, Sender} ->
-            deliver(Other, left, Msg, State);
-        _ ->
-            Attributes = #{wire_id => binary:encode_hex(Id), reason => ~"unknown_sender"},
-            hauntstack_trace:with_frame(Msg, ~"wire.send", Attributes, fun(_) ->
-                hauntstack_trace:event(wire_dropped, Attributes)
-            end)
-    end,
+handle_cast({send, Source, Msg}, #state{left = {up, Source}, right = {up, Other}} = State) ->
+    deliver(Other, Msg, State),
     {noreply, State};
-handle_cast({send, _, _, Msg}, #state{id = Id} = State) ->
-    Attributes = #{wire_id => binary:encode_hex(Id), reason => ~"disconnected"},
+handle_cast({send, Source, Msg}, #state{right = {up, Source}, left = {up, Other}} = State) ->
+    deliver(Other, Msg, State),
+    {noreply, State};
+handle_cast({send, _, Msg}, #state{id = Id, left = Left, right = Right} = State) ->
+    Reason =
+        case {Left, Right} of
+            {{up, _}, {up, _}} -> ~"stale_connection";
+            _ -> ~"disconnected"
+        end,
+    Attributes = #{wire_id => binary:encode_hex(Id), reason => Reason},
     hauntstack_trace:with_frame(Msg, ~"wire.send", Attributes, fun(_) ->
         hauntstack_trace:event(wire_dropped, Attributes)
     end),
     {noreply, State}.
 
-deliver(Endpoint, Side, Msg, #state{id = Id}) ->
+deliver(#connection{endpoint = Endpoint} = Connection, Msg, #state{id = Id}) ->
     Attributes = #{
         wire_id => binary:encode_hex(Id), wire_pid => hauntstack_trace:pid(self())
     },
     hauntstack_trace:with_frame(Msg, ~"wire.deliver", Attributes, fun(Frame) ->
-        network_endpoint:deliver(Endpoint, {self(), Side}, Frame)
+        network_endpoint:deliver(Endpoint, Connection, Frame)
     end).
 
-handle_call({connect, Endpoint}, _From, #state{left = down} = State) ->
-    Link = #link{network_endpoint = Endpoint},
-    connect_side(Endpoint, left, State, State#state{left = {up, Link}});
-handle_call({connect, Endpoint}, _From, #state{right = down} = State) ->
-    Link = #link{network_endpoint = Endpoint},
-    connect_side(Endpoint, right, State, State#state{right = {up, Link}});
-handle_call({connect, _Endpoint}, _From, State) ->
+handle_call({connect, _}, _From, #state{left = {up, _}, right = {up, _}} = State) ->
     {reply, {error, wire_fully_connected}, State};
-handle_call(
-    {disconnect, Endpoint}, _From, #state{left = {up, #link{network_endpoint = Endpoint}}} = State
-) ->
-    disconnect_side(Endpoint, left, State, State#state{left = down});
-handle_call(
-    {disconnect, Endpoint}, _From, #state{right = {up, #link{network_endpoint = Endpoint}}} = State
-) ->
-    disconnect_side(Endpoint, right, State, State#state{right = down});
-handle_call({disconnect, _Endpoint}, _From, State) ->
+handle_call({connect, Endpoint}, _From, State) ->
+    Connection = #connection{wire = self(), endpoint = Endpoint, reference = make_ref()},
+    case network_endpoint:notify_connect(Endpoint, Connection) of
+        ok ->
+            Next =
+                case State#state.left of
+                    down -> State#state{left = {up, Connection}};
+                    {up, _} -> State#state{right = {up, Connection}}
+                end,
+            {reply, {ok, Connection}, Next};
+        {error, _} ->
+            {reply, {error, unable_to_connect_wire}, State}
+    end;
+handle_call({disconnect, Connection}, _From, #state{left = {up, Connection}} = State) ->
+    disconnect_side(Connection, State, State#state{left = down});
+handle_call({disconnect, Connection}, _From, #state{right = {up, Connection}} = State) ->
+    disconnect_side(Connection, State, State#state{right = down});
+handle_call({disconnect, _Connection}, _From, State) ->
     {reply, {error, wire_not_connected}, State}.
 
-connect_side(Endpoint, Side, State, Connected) ->
-    case network_endpoint:notify_connect(Endpoint, {self(), Side}) of
-        ok -> {reply, ok, Connected};
-        _ -> {reply, {error, unable_to_connect_wire}, State}
-    end.
-
-disconnect_side(Endpoint, Side, State, Disconnected) ->
-    case network_endpoint:notify_disconnect(Endpoint, {self(), Side}) of
+disconnect_side(#connection{endpoint = Endpoint} = Connection, State, Disconnected) ->
+    case network_endpoint:notify_disconnect(Endpoint, Connection) of
         ok -> {reply, ok, Disconnected};
-        _ -> {reply, {error, unable_to_disconnect_wire}, State}
+        {error, _} -> {reply, {error, unable_to_disconnect_wire}, State}
     end.
 
 code_change(_OldVersion, State, _Extra) ->

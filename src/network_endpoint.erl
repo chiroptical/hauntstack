@@ -9,15 +9,15 @@ write code like,
 
 ```erlang
 {ok, Wire} = wire:create(),
-{ok, Nic} = network_interface_card:create(<<0, 0, 0, 1>>),
-ok = network_interface_card:connect(Nic, Wire),
-{ok, Peer} = network_interface_card:create(<<0, 0, 0, 2>>),
-ok = network_interface_card:connect(Peer, Wire),
+{ok, Nic} = network_interface_card:create(<<1:32>>),
+{ok, _} = network_interface_card:connect(Nic, Wire),
+{ok, Peer} = network_interface_card:create(<<2:32>>),
+{ok, _} = network_interface_card:connect(Peer, Wire),
 {ok, SrcMac} = network_interface_card:get_mac(Nic),
 {ok, DestMac} = network_interface_card:get_mac(Peer),
-Payload = <<"hello world", 0:280>>,
+Payload = ~"hello world",
 {ok, Frame} = ethernet:encode(SrcMac, DestMac, Payload, ethernet:options(ipv4)),
-ok = network_interface_card:send(Nic, Wire, Frame).
+ok = network_interface_card:send(Nic, Frame).
 ```
 
 # Future considerations
@@ -33,49 +33,23 @@ to another wire.
 -export([notify_connect/2, notify_disconnect/2, deliver/3]).
 
 -doc """
-A synchronous call to `wire:connect/2`, most implementations of this callback
-will be,
-
-```erlang
-connect(Endpoint, Wire) ->
-    wire:connect({?MODULE, Endpoint}, Wire).
-```
+Attach this endpoint to a wire. Keep the returned handle to disconnect this
+attachment with `wire:disconnect/1`. The endpoint receives it through `on_connect/2`.
 """.
--callback connect(Endpoint :: pid(), Wire :: pid()) -> Reply :: term().
-
--doc """
-A synchronous call to `wire:disconnect/2`, most implementations of this callback
-will be,
-
-```erlang
-disconnect(Endpoint, Wire) ->
-    wire:disconnect({?MODULE, Endpoint}, Wire).
-```
-""".
--callback disconnect(Endpoint :: pid(), Wire :: pid()) -> Reply :: term().
+-callback connect(Endpoint :: pid(), Wire :: pid()) ->
+    {ok, wire:connection()} | {error, wire_fully_connected | unable_to_connect_wire}.
 
 -doc """
 A synchronous callback for a network endpoint to determine how it wants to store
-the wire and the side attached to this endpoint.
+the opaque connection supplied by the wire.
 """.
 -callback on_connect(Endpoint :: pid(), Connection :: wire:connection()) -> Reply :: term().
 
 -doc """
-A synchronous callback for a network endpoint to drop its' knowledge of a
-previously connected wire.
+Forget a connection when the wire requests a disconnect.
 """.
--callback on_disconnect(Endpoint :: pid(), Connection :: wire:connection()) -> Reply :: term().
-
--doc """
-An asynchronous call to `wire:send/3`, most implementations of this callback
-will be,
-
-```erlang
-send(Endpoint, Connection, Msg) ->
-    wire:send({?MODULE, Endpoint}, Connection, Msg).
-```
-""".
--callback send(Endpoint :: pid(), Connection :: wire:connection(), Msg :: binary()) -> ok.
+-callback on_disconnect(Endpoint :: pid(), Connection :: wire:connection()) ->
+    Reply :: term().
 
 -doc """
 An asynchronous callback to handle a message transmitted over a wire.
