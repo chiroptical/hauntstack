@@ -50,3 +50,10 @@ trace_tag_bounds_test() ->
     ?assertError(badarg, frame_trace:encode(Tag#trace_tag{parent_id = 0}, <<>>)),
     ?assertError(badarg, frame_trace:encode(Tag#trace_tag{parent_id = MaxParentId + 1}, <<>>)),
     ?assertError(badarg, frame_trace:encode(Tag#trace_tag{flags = 256}, <<>>)).
+
+oversized_payload_test() ->
+    Header = <<1:48, 2:48, 16#0800:16>>,
+    Payload = <<0:1501/unit:8>>,
+    Checksum = erlang:crc32([Header, Payload]),
+    Frame = frame_trace:encode(none, <<Header/binary, Checksum:32, Payload/binary>>),
+    ?assertEqual({error, invalid_ethernet_message}, ethernet:decode(Frame)).
