@@ -30,3 +30,9 @@ header(Version, Ihl, Length) ->
     Prefix = <<Version:4, Ihl:4, 0, Length:16, 0:48>>,
     Checksum = ipv4:checksum(<<Prefix/binary, 0:16, 1:32, 2:32>>),
     <<Prefix/binary, Checksum/binary, 1:32, 2:32>>.
+
+unsupported_header_test() ->
+    ?assertEqual({error, invalid_ipv4_message}, ipv4:decode(header(6, 5, 20))),
+    ?assertEqual({error, unsupported_header_length}, ipv4:decode(header(4, 4, 20))),
+    WithOptions = <<(header(4, 6, 24))/binary, 0:32>>,
+    ?assertEqual({error, unsupported_header_length}, ipv4:decode(WithOptions)).

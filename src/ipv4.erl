@@ -88,15 +88,16 @@ encode(SrcAddress, DestAddress, Payload) ->
         <<Header/binary, Checksum:2/binary, SrcAddress/binary, DestAddress/binary, Payload/binary>>,
     {ok, Packet}.
 
--type decode_error() :: invalid_ipv4_message | invalid_ipv4_checksum.
+-type decode_error() :: invalid_ipv4_message | invalid_ipv4_checksum | unsupported_header_length.
 
 -spec decode(In :: binary()) -> {ok, {binary(), binary(), binary()}} | {error, decode_error()}.
 decode(
-    <<Prefix:16, TotalLength:16, Fields:48, Checksum:2/binary, SrcAddress:4/binary,
+    <<4:4, 5:4, Service:8, TotalLength:16, Fields:48, Checksum:2/binary, SrcAddress:4/binary,
         DestAddress:4/binary, Payload:(TotalLength - 20)/binary, _Padding/binary>>
 ) ->
     HeaderWithoutChecksum =
-        <<Prefix:16, TotalLength:16, Fields:48, 0:16, SrcAddress/binary, DestAddress/binary>>,
+        <<4:4, 5:4, Service:8, TotalLength:16, Fields:48, 0:16, SrcAddress/binary,
+            DestAddress/binary>>,
     ComputedChecksum = checksum(HeaderWithoutChecksum),
     case ComputedChecksum of
         Checksum ->
@@ -104,6 +105,8 @@ decode(
         _ ->
             {error, invalid_ipv4_checksum}
     end;
+decode(<<4:4, Ihl:4, _/binary>>) when Ihl =/= 5 ->
+    {error, unsupported_header_length};
 decode(_In) ->
     {error, invalid_ipv4_message}.
 
