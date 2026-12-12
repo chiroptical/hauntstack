@@ -32,12 +32,12 @@ trace_tag_test() ->
     ?assertEqual(
         {error, invalid_checksum}, ethernet:decode(<<Prefix/binary, (First bxor 1), Rest/binary>>)
     ),
-    lists:foreach(
-        fun(Bad) ->
-            ?assertEqual({error, invalid_ethernet_message}, frame_trace:decode(Bad))
-        end,
-        [<<>>, <<2>>, <<1, 1>>, <<1, 1, 0:128, 1:64>>, <<1, 1, 1:128, 0:64>>]
-    ).
+    Invalid = {error, invalid_ethernet_message},
+    ?assertEqual(Invalid, frame_trace:decode(<<>>)),
+    ?assertEqual(Invalid, frame_trace:decode(<<2>>)),
+    ?assertEqual(Invalid, frame_trace:decode(<<1, 1>>)),
+    ?assertEqual(Invalid, frame_trace:decode(<<1, 1, 0:128, 1:64>>)),
+    ?assertEqual(Invalid, frame_trace:decode(<<1, 1, 1:128, 0:64>>)).
 
 trace_tag_bounds_test() ->
     MaxTraceId = (1 bsl 128) - 1,
@@ -45,11 +45,8 @@ trace_tag_bounds_test() ->
     Tag = #trace_tag{flags = 255, trace_id = MaxTraceId, parent_id = MaxParentId},
     Encoded = frame_trace:encode(Tag, ~"frame"),
     ?assertEqual({ok, Tag, ~"frame"}, frame_trace:decode(Encoded)),
-    Invalid = [
-        Tag#trace_tag{trace_id = 0},
-        Tag#trace_tag{trace_id = MaxTraceId + 1},
-        Tag#trace_tag{parent_id = 0},
-        Tag#trace_tag{parent_id = MaxParentId + 1},
-        Tag#trace_tag{flags = 256}
-    ],
-    lists:foreach(fun(Bad) -> ?assertError(badarg, frame_trace:encode(Bad, <<>>)) end, Invalid).
+    ?assertError(badarg, frame_trace:encode(Tag#trace_tag{trace_id = 0}, <<>>)),
+    ?assertError(badarg, frame_trace:encode(Tag#trace_tag{trace_id = MaxTraceId + 1}, <<>>)),
+    ?assertError(badarg, frame_trace:encode(Tag#trace_tag{parent_id = 0}, <<>>)),
+    ?assertError(badarg, frame_trace:encode(Tag#trace_tag{parent_id = MaxParentId + 1}, <<>>)),
+    ?assertError(badarg, frame_trace:encode(Tag#trace_tag{flags = 256}, <<>>)).

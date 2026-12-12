@@ -71,11 +71,11 @@ An asynchronous call to `wire:send/3`, most implementations of this callback
 will be,
 
 ```erlang
-send(Endpoint, Wire, Msg) ->
-    wire:send({?MODULE, Endpoint}, Wire, Msg).
+send(Endpoint, Connection, Msg) ->
+    wire:send({?MODULE, Endpoint}, Connection, Msg).
 ```
 """.
--callback send(Endpoint :: pid(), Wire :: pid() | wire:connection(), Msg :: binary()) -> ok.
+-callback send(Endpoint :: pid(), Connection :: wire:connection(), Msg :: binary()) -> ok.
 
 -doc """
 An asynchronous callback to handle a message transmitted over a wire.

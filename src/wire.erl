@@ -73,14 +73,9 @@ disconnect(Endpoint, Wire) ->
             end
     end.
 
--spec send({Module :: atom(), Endpoint :: pid()}, Wire :: pid() | connection(), Msg :: binary()) ->
+-spec send({Module :: atom(), Endpoint :: pid()}, Connection :: connection(), Msg :: binary()) ->
     ok.
-send(Sender, {Wire, Side}, Msg) ->
-    send(Sender, Wire, Side, Msg);
-send(Sender, Wire, Msg) ->
-    send(Sender, Wire, either, Msg).
-
-send({Module, Endpoint}, Wire, Side, Msg) ->
+send({Module, Endpoint}, {Wire, Side}, Msg) ->
     Attributes = #{
         sender_pid => hauntstack_trace:pid(Endpoint), wire_pid => hauntstack_trace:pid(Wire)
     },
@@ -109,10 +104,10 @@ handle_info(_Msg, State) ->
 handle_cast(
     {send, Sender, Side, Msg}, #state{id = Id, left = {up, Left}, right = {up, Right}} = State
 ) ->
-    case {Left#link.network_endpoint, Right#link.network_endpoint} of
-        {Sender, Other} when Side =:= left; Side =:= either ->
+    case {Side, Left#link.network_endpoint, Right#link.network_endpoint} of
+        {left, Sender, Other} ->
             deliver(Other, right, Msg, State);
-        {Other, Sender} when Side =:= right; Side =:= either ->
+        {right, Other, Sender} ->
             deliver(Other, left, Msg, State);
         _ ->
             Attributes = #{wire_id => binary:encode_hex(Id), reason => ~"unknown_sender"},

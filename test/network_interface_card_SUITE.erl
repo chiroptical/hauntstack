@@ -31,7 +31,8 @@ request_while_disconnected(_Config) ->
     ok = network_interface_card:connect(Nic, Wire),
     ok = network_interface_card:connect(Peer, Wire),
     ok = network_interface_card:request_address(Nic, Target),
-    [Frame] = await_delivery(Peer, erlang:monotonic_time(millisecond) + 1000),
+    ok = wait_for:delivery(Wire),
+    {ok, [Frame]} = network_interface_card:get_buffer(Peer),
     ?assertMatch(
         {ok, #arp_packet{operation = request, target_ip = Target}},
         address_resolution:decode_frame(Frame)
@@ -48,22 +49,11 @@ basic(_Config) ->
     {ok, MacTwo} = network_interface_card:get_mac(NicTwoPid),
     {ok, Frame} = ethernet:encode(MacOne, MacTwo, binary:copy(~"a", 46), ethernet:options(ipv4)),
     ok = network_interface_card:send(NicOnePid, WirePid, Frame),
-    Deadline = erlang:monotonic_time(millisecond) + 1000,
-    [Received] = await_delivery(NicTwoPid, Deadline),
+    ok = wait_for:delivery(WirePid),
+    {ok, [Received]} = network_interface_card:get_buffer(NicTwoPid),
     {ok, OneBuffer} = network_interface_card:get_buffer(NicOnePid),
     ?assertEqual([], OneBuffer),
     ?assertEqual(ethernet:decode(Frame), ethernet:decode(Received)).
-
-await_delivery(Nic, Deadline) ->
-    case network_interface_card:get_buffer(Nic) of
-        {ok, []} ->
-            case erlang:monotonic_time(millisecond) < Deadline of
-                true -> await_delivery(Nic, Deadline);
-                false -> ct:fail(delivery_timeout)
-            end;
-        {ok, Buffer} ->
-            Buffer
-    end.
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(hauntstack),

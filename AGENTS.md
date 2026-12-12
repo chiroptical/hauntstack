@@ -223,15 +223,35 @@ ok = network_interface_card:send(NicOnePid, WirePid, Frame),
 ```
 
 The sender can answer while the frame is still queued at the wire. The
-receiver can then return an empty buffer. Wait until the receiver reports
-a nonempty buffer and assert on that same observation.
+receiver can then return an empty buffer.
 
-**Do**
+**Don't**
 
 ```erlang
 ok = network_interface_card:send(NicOnePid, WirePid, Frame),
 Deadline = erlang:monotonic_time(millisecond) + 1000,
-[Received] = await_delivery(NicTwoPid, Deadline),
+[Received] = await_delivery(NicTwoPid, Deadline).
+```
+
+Do not poll for delivery. Repeated buffer reads add work for the receiving
+NIC and can fail under load when the deadline expires. An empty buffer
+also cannot tell you whether the switch finished forwarding a frame to
+other ports. This matters when asserting that a NIC received nothing.
+
+**Do**
+
+Use `wait_for` to synchronize with the local processes in the order the
+frame travels. Once the sender has dispatched the frame,
+`wait_for:delivery/1` waits for the wire to process it. The synchronous
+buffer read then waits for the receiving NIC.
+For switched traffic, use `wait_for:forwarding/3` with the ingress wires,
+switch, and egress wires before reading the buffers. Include wires whose
+receivers you expect to stay empty.
+
+```erlang
+ok = network_interface_card:send(NicOnePid, WirePid, Frame),
+ok = wait_for:delivery(WirePid),
+{ok, [Received]} = network_interface_card:get_buffer(NicTwoPid),
 {ok, OneBuffer} = network_interface_card:get_buffer(NicOnePid),
 ?assertEqual([], OneBuffer),
 ?assertEqual(ethernet:decode(Frame), ethernet:decode(Received)).

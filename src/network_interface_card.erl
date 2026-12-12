@@ -45,8 +45,16 @@ connect(Endpoint, Wire) ->
 disconnect(Endpoint, Wire) ->
     wire:disconnect({?MODULE, Endpoint}, Wire).
 
-send(Endpoint, Wire, Msg) ->
-    wire:send({?MODULE, Endpoint}, Wire, Msg).
+-spec send
+    (pid(), pid(), binary()) -> ok | {error, wire_not_connected};
+    (pid(), wire:connection(), binary()) -> ok.
+send(Endpoint, Wire, Msg) when is_pid(Wire) ->
+    maybe
+        {ok, Connection} ?= gen_server:call(Endpoint, {connection, Wire}, 5000),
+        send(Endpoint, Connection, Msg)
+    end;
+send(Endpoint, {_, _} = Connection, Msg) ->
+    wire:send({?MODULE, Endpoint}, Connection, Msg).
 
 on_connect(Endpoint, Wire) ->
     gen_server:call(Endpoint, {connect, Wire}, 5000).
@@ -177,6 +185,10 @@ send_arp_request(TargetIp, Wire, #state{mac = Mac, ip_address = Ip}) ->
         send(self(), Wire, Frame)
     end).
 
+handle_call({connection, Wire}, _From, #state{link = {up, {Wire, _} = Connection}} = State) ->
+    {reply, {ok, Connection}, State};
+handle_call({connection, _Wire}, _From, State) ->
+    {reply, {error, wire_not_connected}, State};
 handle_call(get_mac, _From, #state{mac = Mac} = State) ->
     {reply, {ok, Mac}, State};
 handle_call(get_ip_address, _From, State) ->
