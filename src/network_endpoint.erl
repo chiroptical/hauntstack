@@ -4,6 +4,9 @@ Each endpoint runs a device module in a shared gen_server implementation.
 Wires address endpoints by PID. Keep the handle returned by wire:connect/2
 to disconnect that specific attachment with wire:disconnect/1.
 
+The final send returns ok without waiting for the NIC to dispatch the frame.
+The receiver may still have an empty buffer when the call returns.
+
 ```erlang
 {ok, Wire} = wire:create(),
 {ok, Nic} = network_interface_card:create(<<1:32>>),
@@ -21,7 +24,7 @@ ok = network_interface_card:send(Nic, Frame).
 -behavior(gen_server).
 
 -export_type([endpoint/0]).
--export([start_link/2, notify_connect/2, notify_disconnect/2, deliver/3, query/2]).
+-export([start_link/2, notify_connect/2, notify_disconnect/2, deliver/3, command/2, query/2]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 
 -type endpoint() :: pid().
@@ -36,7 +39,7 @@ ok = network_interface_card:send(Nic, Frame).
 -callback handle_link_down(wire:connection(), State :: term()) -> NewState :: term().
 -callback handle_frame(wire:connection(), binary(), State :: term()) -> NewState :: term().
 -callback handle_query(Query :: term(), State :: term()) -> Reply :: term().
--callback handle_call(term(), gen_server:from(), State :: term()) -> {reply, term(), term()}.
+-callback handle_command(Command :: term(), State :: term()) -> NewState :: term().
 
 -record #state{
     module :: module(),
@@ -61,6 +64,12 @@ notify_disconnect(Endpoint, Connection) ->
 deliver(Endpoint, Connection, Frame) ->
     gen_server:cast(Endpoint, {on_receive, Connection, hauntstack_trace:stamp(Frame)}).
 
+-doc "Initiate device activity without waiting for transmission or delivery.".
+-spec command(endpoint(), term()) -> ok.
+command(Endpoint, Command) ->
+    gen_server:cast(Endpoint, {command, Command, otel_ctx:get_current()}).
+
+-doc "Read a snapshot of device state.".
 -spec query(endpoint(), term()) -> term().
 query(Endpoint, Query) ->
     gen_server:call(Endpoint, {query, Query}, 5000).
@@ -95,10 +104,7 @@ handle_call(
             {reply, Error, Server}
     end;
 handle_call({query, Query}, _From, #state{module = Module, data = State} = Server) ->
-    {reply, Module:handle_query(Query, State), Server};
-handle_call(Request, From, #state{module = Module, data = State} = Server) ->
-    {reply, Reply, Next} = Module:handle_call(Request, From, State),
-    {reply, Reply, Server#state{data = Next}}.
+    {reply, Module:handle_query(Query, State), Server}.
 
 handle_info(
     {{'DOWN', Connection}, Monitor, process, _, _},
@@ -115,5 +121,8 @@ handle_cast({on_receive, Connection, Frame}, #state{module = Module, data = Stat
         Module:handle_frame(Connection, Received, State)
     end),
     {noreply, Server#state{data = Next}};
-handle_cast(_, State) ->
-    {noreply, State}.
+handle_cast({command, Command, Context}, #state{module = Module, data = State} = Server) ->
+    {Next, _} = otel_ctx:with_ctx(Context, fun() ->
+        Module:handle_command(Command, State)
+    end),
+    {noreply, Server#state{data = Next}}.

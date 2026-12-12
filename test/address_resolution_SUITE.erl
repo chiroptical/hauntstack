@@ -36,6 +36,7 @@ broadcast_request_gets_unicast_reply_from_target(_Config) ->
     TraceId = 12345,
     Tag = #trace_tag{flags = 1, trace_id = TraceId, parent_id = 1},
     ok = network_interface_card:send(A, ethernet:set_trace_tag(Frame, Tag)),
+    ok = wait_for:dispatch(A),
     wait_for:forwarding([WireA], Switch, [WireB, WireC]),
 
     {ok, [Request]} = network_interface_card:get_buffer(B),

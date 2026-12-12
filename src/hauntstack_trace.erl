@@ -25,6 +25,7 @@
     | arp_request_receive
     | arp_reply_send
     | arp_reply_receive
+    | nic_dropped
     | nic_frame_not_for_us
     | ethernet_decode_failed
     | wire_dropped
@@ -115,6 +116,7 @@ event_name(arp_request_send) -> ~"arp.request.send";
 event_name(arp_request_receive) -> ~"arp.request.receive";
 event_name(arp_reply_send) -> ~"arp.reply.send";
 event_name(arp_reply_receive) -> ~"arp.reply.receive";
+event_name(nic_dropped) -> ~"nic.dropped";
 event_name(nic_frame_not_for_us) -> ~"nic.frame.not_for_us";
 event_name(ethernet_decode_failed) -> ~"ethernet.decode.failed";
 event_name(wire_dropped) -> ~"wire.dropped";

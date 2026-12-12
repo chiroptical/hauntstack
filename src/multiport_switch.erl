@@ -18,7 +18,7 @@
     handle_disconnect/2,
     handle_query/2,
     handle_frame/3,
-    handle_call/3,
+    handle_command/2,
     handle_link_down/2,
     init/1
 ]).
@@ -175,8 +175,9 @@ forward(KnownPort, IngressPort, _Wire, UpLinks, Msg) ->
             send_on_port(~"switch.unicast", KnownPort, KnownWire, Msg)
     end.
 
-handle_call(Request, _From, _State) ->
-    error({unsupported_call, Request}).
+-spec handle_command(term(), state()) -> state().
+handle_command(_Command, State) ->
+    State.
 
 -spec handle_query(term(), state()) -> {error, unsupported_query}.
 handle_query(_Query, _State) ->

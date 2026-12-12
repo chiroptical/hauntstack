@@ -29,6 +29,17 @@ open us up to forgetting to validate!
   about ownership, lifetime, and cleanup that may be avoidable with ordinary
   Erlang data structures.
 
+# Network endpoints
+
+- **Topology is synchronous.** Use calls to connect and disconnect endpoints.
+- **Network traffic is asynchronous.** Use casts to initiate and deliver traffic.
+- **Simulator introspection is synchronous.** Queries observe device state
+  without modifying it.
+- **Process ownership.** `network_endpoint` owns OTP messaging, monitoring and
+  tracing. Devices own their networking behavior and state.
+- **Required callbacks.** Every device implements all seven callbacks and
+  decides how to handle each operation within its return type.
+
 # Domain responsibilities
 
 - **Ubiquitous language** - Use the terminology of the networking domain
@@ -150,7 +161,7 @@ returns the unmatched value from the `maybe` expression.
 maybe
     {ok, Mac} = network_interface_card:get_mac(Nic),
     {ok, Frame} ?= ethernet:encode(Mac, DestMac, Payload, Options),
-    ok = network_interface_card:send(Nic, Wire, Frame)
+    ok = network_interface_card:send(Nic, Frame)
 end
 ```
 
@@ -215,20 +226,20 @@ DestMac = <<16#FFFFFFFFFFFF:48>>,
 **Don't**
 
 ```erlang
-ok = network_interface_card:send(NicOnePid, WirePid, Frame),
+ok = network_interface_card:send(NicOnePid, Frame),
 {ok, OneBuffer} = network_interface_card:get_buffer(NicOnePid),
 ?assertEqual([], OneBuffer),
 {ok, TwoBuffer} = network_interface_card:get_buffer(NicTwoPid),
 ?assertMatch([_], TwoBuffer).
 ```
 
-The sender can answer while the frame is still queued at the wire. The
+The cast can return before the sending NIC processes the frame. The
 receiver can then return an empty buffer.
 
 **Don't**
 
 ```erlang
-ok = network_interface_card:send(NicOnePid, WirePid, Frame),
+ok = network_interface_card:send(NicOnePid, Frame),
 Deadline = erlang:monotonic_time(millisecond) + 1000,
 [Received] = await_delivery(NicTwoPid, Deadline).
 ```
@@ -241,7 +252,7 @@ other ports. This matters when asserting that a NIC received nothing.
 **Do**
 
 Use `wait_for` to synchronize with the local processes in the order the
-frame travels. Once the sender has dispatched the frame,
+frame travels. After `wait_for:dispatch/1` synchronizes with the sender,
 `wait_for:delivery/1` waits for the wire to process it. The synchronous
 buffer read then waits for the receiving NIC.
 For switched traffic, use `wait_for:forwarding/3` with the ingress wires,
@@ -249,7 +260,8 @@ switch, and egress wires before reading the buffers. Include wires whose
 receivers you expect to stay empty.
 
 ```erlang
-ok = network_interface_card:send(NicOnePid, WirePid, Frame),
+ok = network_interface_card:send(NicOnePid, Frame),
+ok = wait_for:dispatch(NicOnePid),
 ok = wait_for:delivery(WirePid),
 {ok, [Received]} = network_interface_card:get_buffer(NicTwoPid),
 {ok, OneBuffer} = network_interface_card:get_buffer(NicOnePid),
