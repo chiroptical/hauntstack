@@ -51,15 +51,15 @@ disconnect(Endpoint, Wire) ->
 
 -doc """
 A synchronous callback for a network endpoint to determine how it wants to store
-the wire's process identifier.
+the wire and the side attached to this endpoint.
 """.
--callback on_connect(Endpoint :: pid(), Wire :: pid()) -> Reply :: term().
+-callback on_connect(Endpoint :: pid(), Connection :: wire:connection()) -> Reply :: term().
 
 -doc """
 A synchronous callback for a network endpoint to drop its' knowledge of a
 previously connected wire.
 """.
--callback on_disconnect(Endpoint :: pid(), Wire :: pid()) -> Reply :: term().
+-callback on_disconnect(Endpoint :: pid(), Connection :: wire:connection()) -> Reply :: term().
 
 -doc """
 An asynchronous call to `wire:send/3`, most implementations of this callback
@@ -70,16 +70,16 @@ send(Endpoint, Wire, Msg) ->
     wire:send({?MODULE, Endpoint}, Wire, Msg).
 ```
 """.
--callback send(Endpoint :: pid(), Wire :: pid(), Msg :: binary()) -> ok.
+-callback send(Endpoint :: pid(), Wire :: pid() | wire:connection(), Msg :: binary()) -> ok.
 
 -doc """
 An asynchronous callback to handle a message transmitted over a wire.
 """.
--callback on_receive(Endpoint :: pid(), Wire :: pid(), Msg :: binary()) -> ok.
+-callback on_receive(Endpoint :: pid(), Connection :: wire:connection(), Msg :: binary()) -> ok.
 
 %% Endpoints started with start_link/2 get a receive span around handle_frame/3.
 -callback init(term()) -> {ok, term()}.
--callback handle_frame(pid(), binary(), State :: term()) -> {noreply, term()}.
+-callback handle_frame(wire:connection(), binary(), State :: term()) -> {noreply, term()}.
 -callback handle_call(term(), gen_server:from(), State :: term()) -> {reply, term(), term()}.
 
 -record(state, {module :: module(), data :: term()}).

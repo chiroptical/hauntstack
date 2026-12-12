@@ -3,6 +3,7 @@
 -include_lib("eunit/include/eunit.hrl").
 
 -export([
+    loop/1,
     broadcast/1,
     learning/1
 ]).
@@ -15,9 +16,22 @@
 
 all() ->
     [
+        loop,
         broadcast,
         learning
     ].
+
+loop(_Config) ->
+    {ok, Switch} = multiport_switch:create(2),
+    {ok, Wire} = wire:create(),
+    {ok, Other} = wire:create(),
+    ok = multiport_switch:connect(Switch, Wire),
+    ok = multiport_switch:connect(Switch, Wire),
+    ?assertEqual({error, unable_to_connect_wire}, multiport_switch:connect(Switch, Other)),
+    ok = multiport_switch:disconnect(Switch, Wire),
+    ok = multiport_switch:connect(Switch, Other),
+    ok = multiport_switch:disconnect(Switch, Wire),
+    ok = multiport_switch:connect(Switch, Other).
 
 broadcast(_Config) ->
     % Resources

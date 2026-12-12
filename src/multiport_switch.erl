@@ -59,7 +59,7 @@ start_link(Mac, Ports) ->
 -record(state, {
     mac :: ethernet:mac(),
     down_links :: sets:set(switch_port()),
-    up_links :: #{pid() => switch_port()},
+    up_links :: #{wire:connection() => switch_port()},
     content_addressable_memory :: #{ethernet:mac() => switch_port()}
 }).
 
@@ -75,7 +75,8 @@ init({Mac, Ports}) ->
         content_addressable_memory = #{}
     }}.
 
--spec get_broadcast_wires(pid(), #{pid() => switch_port()}) -> list({pid(), switch_port()}).
+-spec get_broadcast_wires(wire:connection(), #{wire:connection() => switch_port()}) ->
+    list({wire:connection(), switch_port()}).
 get_broadcast_wires(Wire, UpLinks) ->
     maps:fold(
         fun(Wi, Po, Acc) ->
@@ -88,17 +89,17 @@ get_broadcast_wires(Wire, UpLinks) ->
         UpLinks
     ).
 
--spec get_port_wire(#{pid() => switch_port()}, switch_port()) ->
-    none | {ok, pid()}.
+-spec get_port_wire(#{wire:connection() => switch_port()}, switch_port()) ->
+    none | {ok, wire:connection()}.
 get_port_wire(UpLinks, Port) ->
     Iter = maps:iterator(UpLinks),
     go_get_port_wire(maps:next(Iter), Port).
 
 go_get_port_wire(none, _) -> none;
-go_get_port_wire({Pid, Port, _}, Port) -> {ok, Pid};
-go_get_port_wire({_Pid, _Port, Iter}, Port) -> go_get_port_wire(maps:next(Iter), Port).
+go_get_port_wire({Connection, Port, _}, Port) -> {ok, Connection};
+go_get_port_wire({_Connection, _Port, Iter}, Port) -> go_get_port_wire(maps:next(Iter), Port).
 
--spec flood(list({pid(), switch_port()}), binary()) -> ok.
+-spec flood(list({wire:connection(), switch_port()}), binary()) -> ok.
 flood([], _Msg) ->
     ok;
 flood([{Wire, Port} | Wires], Msg) ->

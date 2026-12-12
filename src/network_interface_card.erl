@@ -80,7 +80,7 @@ start_link(Mac, <<_:32>> = Ip) ->
 -record(state, {
     mac :: ethernet:mac(),
     ip_address :: ipv4:address(),
-    link :: down | {up, pid()},
+    link :: down | {up, wire:connection()},
     buffer :: message_buffer()
 }).
 
