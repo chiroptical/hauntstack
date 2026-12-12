@@ -153,6 +153,9 @@ end
 
 # Use native records
 
+Use native records for private process state and internal records as well
+as records shared across modules.
+
 ```erlang
 -import_record(ethernet, [frame]).
 

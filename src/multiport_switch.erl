@@ -56,12 +56,12 @@ start_link(Mac, Ports) ->
 
 -nominal switch_port() :: pos_integer().
 
--record(state, {
+-record #state{
     mac :: ethernet:mac(),
     down_links :: sets:set(switch_port()),
     up_links :: #{wire:connection() => switch_port()},
     content_addressable_memory :: #{ethernet:mac() => switch_port()}
-}).
+}.
 
 -opaque state() :: #state{}.
 

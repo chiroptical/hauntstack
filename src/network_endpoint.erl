@@ -87,7 +87,7 @@ An asynchronous callback to handle a message transmitted over a wire.
 -callback handle_frame(wire:connection(), binary(), State :: term()) -> {noreply, term()}.
 -callback handle_call(term(), gen_server:from(), State :: term()) -> {reply, term(), term()}.
 
--record(state, {module :: module(), data :: term()}).
+-record #state{module :: module(), data :: term()}.
 -type state() :: #state{}.
 
 start_link(Module, Args) ->

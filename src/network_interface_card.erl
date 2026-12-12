@@ -79,12 +79,12 @@ start_link(Mac, <<_:32>> = Ip) ->
 
 -type message_buffer() :: list(binary()).
 
--record(state, {
+-record #state{
     mac :: ethernet:mac(),
     ip_address :: ipv4:address(),
     link :: down | {up, wire:connection()},
     buffer :: message_buffer()
-}).
+}.
 
 -opaque state() :: #state{}.
 

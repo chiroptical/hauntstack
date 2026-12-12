@@ -88,13 +88,13 @@ send({Module, Endpoint}, Wire, Side, Msg) ->
         gen_server:cast(Wire, {send, {Module, Endpoint}, Side, Frame})
     end).
 
--record(link, {
+-record #link{
     network_endpoint :: {Module :: atom(), Endpoint :: pid()}
-}).
+}.
 
 -type link_status() :: down | {up, #link{}}.
 
--record(state, {id :: binary(), left :: link_status(), right :: link_status()}).
+-record #state{id :: binary(), left :: link_status(), right :: link_status()}.
 
 -type state() :: #state{}.
 
