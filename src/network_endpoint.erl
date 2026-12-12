@@ -21,20 +21,22 @@ ok = network_interface_card:send(Nic, Frame).
 -behavior(gen_server).
 
 -export_type([endpoint/0]).
--export([start_link/2, notify_connect/2, notify_disconnect/2, deliver/3]).
+-export([start_link/2, notify_connect/2, notify_disconnect/2, deliver/3, query/2]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 
 -type endpoint() :: pid().
 -type connect_error() :: wire_connect_failed | no_available_ports.
 -type disconnect_error() :: wire_disconnect_failed | wire_not_connected.
 
-%% Endpoints started with start_link/2 get a receive span around handle_frame/3.
--callback init(term()) -> {ok, term()}.
--callback handle_frame(wire:connection(), binary(), State :: term()) -> {noreply, term()}.
+-callback init(Config :: term()) -> State :: term().
+-callback handle_connect(wire:connection(), State :: term()) ->
+    {ok, NewState :: term()} | {error, connect_error()}.
+-callback handle_disconnect(wire:connection(), State :: term()) ->
+    {ok, NewState :: term()} | {error, disconnect_error()}.
+-callback handle_link_down(wire:connection(), State :: term()) -> NewState :: term().
+-callback handle_frame(wire:connection(), binary(), State :: term()) -> NewState :: term().
+-callback handle_query(Query :: term(), State :: term()) -> Reply :: term().
 -callback handle_call(term(), gen_server:from(), State :: term()) -> {reply, term(), term()}.
-
--doc "Release the attachment when its wire exits.".
--callback handle_link_down(wire:connection(), State :: term()) -> {noreply, term()}.
 
 -record #state{
     module :: module(),
@@ -59,38 +61,58 @@ notify_disconnect(Endpoint, Connection) ->
 deliver(Endpoint, Connection, Frame) ->
     gen_server:cast(Endpoint, {on_receive, Connection, hauntstack_trace:stamp(Frame)}).
 
+-spec query(endpoint(), term()) -> term().
+query(Endpoint, Query) ->
+    gen_server:call(Endpoint, {query, Query}, 5000).
+
 -spec init({module(), term()}) -> {ok, state()}.
 init({Module, Args}) ->
-    {ok, State} = Module:init(Args),
-    {ok, #state{module = Module, data = State}}.
+    {ok, #state{module = Module, data = Module:init(Args)}}.
 
+handle_call(
+    {connect, Connection},
+    _From,
+    #state{module = Module, data = State, monitors = Monitors} = Server
+) ->
+    case Module:handle_connect(Connection, State) of
+        {ok, Next} ->
+            Updated = Monitors#{Connection => wire:monitor(Connection)},
+            {reply, ok, Server#state{data = Next, monitors = Updated}};
+        {error, _} = Error ->
+            {reply, Error, Server}
+    end;
+handle_call(
+    {disconnect, Connection},
+    _From,
+    #state{module = Module, data = State, monitors = Monitors} = Server
+) ->
+    case Module:handle_disconnect(Connection, State) of
+        {ok, Next} ->
+            {Monitor, Remaining} = maps:take(Connection, Monitors),
+            erlang:demonitor(Monitor, [flush]),
+            {reply, ok, Server#state{data = Next, monitors = Remaining}};
+        {error, _} = Error ->
+            {reply, Error, Server}
+    end;
+handle_call({query, Query}, _From, #state{module = Module, data = State} = Server) ->
+    {reply, Module:handle_query(Query, State), Server};
 handle_call(Request, From, #state{module = Module, data = State} = Server) ->
     {reply, Reply, Next} = Module:handle_call(Request, From, State),
-    Monitors = update_monitors(Request, Reply, Server#state.monitors),
-    {reply, Reply, Server#state{data = Next, monitors = Monitors}}.
-
-update_monitors({connect, Connection}, ok, Monitors) ->
-    Monitors#{Connection => wire:monitor(Connection)};
-update_monitors({disconnect, Connection}, ok, Monitors) ->
-    {Monitor, Remaining} = maps:take(Connection, Monitors),
-    erlang:demonitor(Monitor, [flush]),
-    Remaining;
-update_monitors(_, _, Monitors) ->
-    Monitors.
+    {reply, Reply, Server#state{data = Next}}.
 
 handle_info(
     {{'DOWN', Connection}, Monitor, process, _, _},
     #state{module = Module, data = State, monitors = Monitors} = Server
 ) ->
     {Monitor, Remaining} = maps:take(Connection, Monitors),
-    {noreply, Next} = Module:handle_link_down(Connection, State),
+    Next = Module:handle_link_down(Connection, State),
     {noreply, Server#state{data = Next, monitors = Remaining}}.
 
-handle_cast({on_receive, Wire, Frame}, #state{module = Module, data = State} = Server) ->
+handle_cast({on_receive, Connection, Frame}, #state{module = Module, data = State} = Server) ->
     Name = <<(atom_to_binary(Module))/binary, ".receive">>,
     Attributes = #{endpoint_pid => hauntstack_trace:pid(self())},
-    {noreply, Next} = hauntstack_trace:with_frame(Frame, Name, Attributes, fun(Received) ->
-        Module:handle_frame(Wire, Received, State)
+    Next = hauntstack_trace:with_frame(Frame, Name, Attributes, fun(Received) ->
+        Module:handle_frame(Connection, Received, State)
     end),
     {noreply, Server#state{data = Next}};
 handle_cast(_, State) ->
