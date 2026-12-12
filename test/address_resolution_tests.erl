@@ -87,7 +87,7 @@ reject_ipv4_ether_type_test() ->
     {ok, Frame} = ethernet:encode(
         <<1:48>>,
         <<16#FFFFFFFFFFFF:48>>,
-        <<Packet/binary, 0:144>>,
+        Packet,
         ethernet:options(ipv4)
     ),
     ?assertEqual({error, unexpected_ether_type}, address_resolution:decode_frame(Frame)).

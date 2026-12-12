@@ -38,9 +38,8 @@ reply_frame(SenderMac, SenderIp, TargetMac, TargetIp) ->
 frame(SenderMac, SenderIp, TargetMac, TargetIp, Operation, DestMac) ->
     maybe
         {ok, Packet} ?= encode(SenderMac, SenderIp, TargetMac, TargetIp, Operation),
-        % Pad the 28-byte ARP packet to the 46-byte Ethernet minimum.
         Options = ethernet:options(address_resolution_protocol),
-        ethernet:encode(SenderMac, DestMac, <<Packet/binary, 0:144>>, Options)
+        ethernet:encode(SenderMac, DestMac, Packet, Options)
     end.
 
 decode_frame(Frame) ->

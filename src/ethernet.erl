@@ -18,6 +18,8 @@
     mac/0
 ]).
 
+-define(MAX_PAYLOAD, 1500).
+
 -type mac() :: <<_:48>>.
 
 -record #options{ether_type = ipv4 :: ether_type:ether_type()}.
@@ -43,7 +45,7 @@
 options(EtherType) ->
     #options{ether_type = EtherType}.
 
--type encode_error() :: mac_invalid_size | too_small_payload | too_large_payload.
+-type encode_error() :: mac_invalid_size | too_large_payload.
 
 -spec encode(
     SrcNicMac :: binary(),
@@ -61,6 +63,9 @@ EtherType value of 0x0800 indicates that the frame contains an IPv4 datagram,
 Anything below 0x0600 is an 802.3 standard length
 
 # Notes
+
+Payloads shorter than 46 bytes are zero-padded before computing the CRC.
+The decoded Ethernet payload includes this padding.
 
 Technically, this isn't a valid Ethernet II frame because pattern matching on
 the Payload is simpler if the CheckSum comes first.
@@ -81,18 +86,15 @@ encode(SrcNicMac, _, _, _) when byte_size(SrcNicMac) =/= 6 ->
     {error, mac_invalid_size};
 encode(_, DestNicMac, _, _) when byte_size(DestNicMac) =/= 6 ->
     {error, mac_invalid_size};
+encode(_, _, Payload, _) when byte_size(Payload) > ?MAX_PAYLOAD ->
+    {error, too_large_payload};
 encode(SrcNicMac, DestNicMac, Payload, #options{ether_type = Type}) ->
-    Size = byte_size(Payload),
-    case Size of
-        Size when Size < 46 -> {error, too_small_payload};
-        Size when Size > 1500 -> {error, too_large_payload};
-        _ ->
-            EtherType = ether_type:encode(Type),
-            Header = <<SrcNicMac/binary, DestNicMac/binary, EtherType/binary>>,
-            Checksum = erlang:crc32([Header, Payload]),
-            Frame = <<Header/binary, Checksum:32, Payload/binary>>,
-            {ok, frame_trace:encode(none, Frame)}
-    end.
+    EtherType = ether_type:encode(Type),
+    Header = <<SrcNicMac/binary, DestNicMac/binary, EtherType/binary>>,
+    Padding = binary:copy(<<0>>, max(0, 46 - byte_size(Payload))),
+    Checksum = erlang:crc32([Header, Payload, Padding]),
+    Frame = <<Header/binary, Checksum:32, Payload/binary, Padding/binary>>,
+    {ok, frame_trace:encode(none, Frame)}.
 
 -type decode_error() :: invalid_checksum | invalid_ethernet_message.
 
@@ -108,7 +110,7 @@ decode(Msg, ExpectedType) ->
 decode_packet(Msg, ExpectedType) ->
     maybe
         {ok, _, Frame} ?= frame_trace:decode(Msg),
-        {ok, #checksummed_frame{header = Header, payload = Payload}} ?= parse_checksum(Frame),
+        {ok, #checksummed_frame{header = Header, payload = Payload}} ?= parse_frame(Frame),
         <<Src:6/binary, Dest:6/binary, Type:2/binary>> = Header,
         true ?= ExpectedType =:= any orelse ExpectedType =:= Type,
         {ok, EtherType} ?= ether_type:decode(Type),
@@ -119,14 +121,16 @@ decode_packet(Msg, ExpectedType) ->
         Error -> Error
     end.
 
-parse_checksum(<<Header:14/binary, Checksum:32, Payload/binary>>) ->
+parse_frame(<<Header:14/binary, Checksum:32, Payload/binary>>) when
+    byte_size(Payload) =< ?MAX_PAYLOAD
+->
     case erlang:crc32([Header, Payload]) of
         Checksum ->
             {ok, #checksummed_frame{header = Header, payload = Payload}};
         _ ->
             {error, invalid_checksum}
     end;
-parse_checksum(_) ->
+parse_frame(_) ->
     {error, invalid_ethernet_message}.
 
 -spec trace_tag(binary()) -> frame_trace:tag().
