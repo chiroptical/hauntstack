@@ -12,10 +12,19 @@
 -export_type([
     encode_error/0,
     decode_error/0,
+    decode_result/0,
     address/0
 ]).
 
 -type address() :: <<_:32>>.
+
+-record #ipv4_datagram{
+    src_address :: address(),
+    dest_address :: address(),
+    payload :: binary()
+}.
+
+-export_record([ipv4_datagram]).
 
 -spec encode(SrcAddress :: address(), DestAddress :: address(), Payload :: binary()) ->
     {ok, binary()} | {error, encode_error()}.
@@ -90,7 +99,9 @@ encode(SrcAddress, DestAddress, Payload) ->
 
 -type decode_error() :: invalid_ipv4_message | invalid_ipv4_checksum | unsupported_header_length.
 
--spec decode(In :: binary()) -> {ok, {binary(), binary(), binary()}} | {error, decode_error()}.
+-type decode_result() :: {ok, #ipv4_datagram{}} | {error, decode_error()}.
+
+-spec decode(In :: binary()) -> decode_result().
 decode(
     <<4:4, 5:4, Service:8, TotalLength:16, Fields:48, Checksum:2/binary, SrcAddress:4/binary,
         DestAddress:4/binary, Payload:(TotalLength - 20)/binary, _Padding/binary>>
@@ -101,7 +112,9 @@ decode(
     ComputedChecksum = checksum(HeaderWithoutChecksum),
     case ComputedChecksum of
         Checksum ->
-            {ok, {SrcAddress, DestAddress, Payload}};
+            {ok, #ipv4_datagram{
+                src_address = SrcAddress, dest_address = DestAddress, payload = Payload
+            }};
         _ ->
             {error, invalid_ipv4_checksum}
     end;
