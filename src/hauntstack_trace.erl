@@ -1,6 +1,8 @@
 -module(hauntstack_trace).
 -moduledoc "Propagate an OpenTelemetry span across a simulated hardware hop.".
 
+-import_record(frame_trace, [trace_tag]).
+
 -include_lib("opentelemetry_api/include/opentelemetry.hrl").
 
 -export([
@@ -152,7 +154,8 @@ stamp(Frame) ->
         #span_ctx{trace_id = TraceId, span_id = Parent, trace_flags = Flags} when
             TraceId > 0, Parent > 0
         ->
-            ethernet:set_trace_tag(Frame, {Flags, TraceId, Parent});
+            Tag = #trace_tag{flags = Flags, trace_id = TraceId, parent_id = Parent},
+            ethernet:set_trace_tag(Frame, Tag);
         _ ->
             Frame
     end.
@@ -161,7 +164,7 @@ with_frame(Frame, Name, Attributes, Handle) ->
     case ethernet:trace_tag(Frame) of
         none ->
             Handle(Frame);
-        {Flags, TraceId, ParentId} ->
+        #trace_tag{flags = Flags, trace_id = TraceId, parent_id = ParentId} ->
             Parent = otel_tracer:from_remote_span(TraceId, ParentId, Flags),
             Context = otel_tracer:set_current_span(otel_ctx:new(), Parent),
             Token = otel_ctx:attach(Context),
