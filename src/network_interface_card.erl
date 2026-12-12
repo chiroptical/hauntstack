@@ -122,7 +122,7 @@ handle_payload(address_resolution_protocol, Payload, Wire, State) ->
 handle_payload(_Type, _Payload, _Wire, _State) ->
     ok.
 
-handle_arp({send, SenderMac, SenderIp, _, TargetIp}, Wire, #state{mac = Mac, ip_address = Ip}) ->
+handle_arp({request, SenderMac, SenderIp, _, TargetIp}, Wire, #state{mac = Mac, ip_address = Ip}) ->
     hauntstack_trace:event(arp_request_receive, #{
         arp_sender_ip => hauntstack_trace:ip(SenderIp),
         arp_target_ip => hauntstack_trace:ip(TargetIp)
@@ -140,13 +140,13 @@ handle_arp({send, SenderMac, SenderIp, _, TargetIp}, Wire, #state{mac = Mac, ip_
                 reason => ~"ARP request target IP is not this NIC's IP"
             })
     end;
-handle_arp({recv, ReplyMac, ReplyIp, _, Ip}, _Wire, #state{ip_address = Ip}) ->
+handle_arp({reply, ReplyMac, ReplyIp, _, Ip}, _Wire, #state{ip_address = Ip}) ->
     hauntstack_trace:event(arp_reply_receive, #{
         arp_responder_mac => hauntstack_trace:mac(ReplyMac),
         arp_responder_ip => hauntstack_trace:ip(ReplyIp)
     }),
     ok;
-handle_arp({recv, _, _, _, _}, _Wire, _State) ->
+handle_arp({reply, _, _, _, _}, _Wire, _State) ->
     hauntstack_trace:event(nic_frame_not_for_us, #{
         reason => ~"ARP reply target IP is not this NIC's IP"
     }).

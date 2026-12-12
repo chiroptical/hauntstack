@@ -20,10 +20,10 @@ Ethernet/IPv4 ARP requests and replies.
 request_frame(SenderMac, SenderIp, TargetIp) ->
     % The target MAC is unknown. Deliver the request to every NIC on the link.
     BroadcastMac = <<16#FF, 16#FF, 16#FF, 16#FF, 16#FF, 16#FF>>,
-    frame(SenderMac, SenderIp, <<0:48>>, TargetIp, send, BroadcastMac).
+    frame(SenderMac, SenderIp, <<0:48>>, TargetIp, request, BroadcastMac).
 
 reply_frame(SenderMac, SenderIp, TargetMac, TargetIp) ->
-    frame(SenderMac, SenderIp, TargetMac, TargetIp, recv, TargetMac).
+    frame(SenderMac, SenderIp, TargetMac, TargetIp, reply, TargetMac).
 
 frame(SenderMac, SenderIp, TargetMac, TargetIp, Operation, DestMac) ->
     maybe
@@ -40,24 +40,24 @@ decode_frame(Frame) ->
     end.
 
 probe(SrcMacAddr, DestIpAddr) ->
-    encode(SrcMacAddr, <<0:32>>, <<0:48>>, DestIpAddr, send).
+    encode(SrcMacAddr, <<0:32>>, <<0:48>>, DestIpAddr, request).
 
 announce(SrcMacAddr, SrcIpAddr) ->
-    encode(SrcMacAddr, SrcIpAddr, <<0:48>>, SrcIpAddr, send).
+    encode(SrcMacAddr, SrcIpAddr, <<0:48>>, SrcIpAddr, request).
 
 -type encode_error() :: invalid_arp_message.
 
--type operation() :: send | recv.
+-type operation() :: request | reply.
 
 -spec encode_operation(operation()) -> 1 | 2.
 -doc """
-1 for send, 2 for reply
+1 for request, 2 for reply
 """.
-encode_operation(send) -> 1;
-encode_operation(recv) -> 2.
+encode_operation(request) -> 1;
+encode_operation(reply) -> 2.
 
-decode_operation(1) -> {ok, send};
-decode_operation(2) -> {ok, recv};
+decode_operation(1) -> {ok, request};
+decode_operation(2) -> {ok, reply};
 decode_operation(_) -> {error, invalid_arp_message}.
 
 -spec encode(

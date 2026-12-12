@@ -8,10 +8,10 @@ roundtrip_test() ->
     DestNicMac = <<2, 0, 0, 0, 0, 2>>,
     DestIpAddr = <<192, 0, 2, 2>>,
     {ok, Encoded} = address_resolution:encode(
-        SrcNicMac, SrcIpAddr, DestNicMac, DestIpAddr, send
+        SrcNicMac, SrcIpAddr, DestNicMac, DestIpAddr, request
     ),
     Result = address_resolution:decode(Encoded),
-    ?assertEqual(Result, {ok, {send, SrcNicMac, SrcIpAddr, DestNicMac, DestIpAddr}}).
+    ?assertEqual(Result, {ok, {request, SrcNicMac, SrcIpAddr, DestNicMac, DestIpAddr}}).
 
 request_frame_roundtrip_test() ->
     SenderMac = <<2, 0, 0, 0, 0, 1>>,
@@ -19,7 +19,7 @@ request_frame_roundtrip_test() ->
     TargetIp = <<192, 0, 2, 2>>,
     {ok, Frame} = address_resolution:request_frame(SenderMac, SenderIp, TargetIp),
     Result = address_resolution:decode_frame(Frame),
-    ?assertEqual({ok, {send, SenderMac, SenderIp, <<0:48>>, TargetIp}}, Result).
+    ?assertEqual({ok, {request, SenderMac, SenderIp, <<0:48>>, TargetIp}}, Result).
 
 reply_frame_roundtrip_test() ->
     SenderMac = <<2, 0, 0, 0, 0, 2>>,
@@ -28,7 +28,7 @@ reply_frame_roundtrip_test() ->
     TargetIp = <<192, 0, 2, 1>>,
     {ok, Frame} = address_resolution:reply_frame(SenderMac, SenderIp, TargetMac, TargetIp),
     Result = address_resolution:decode_frame(Frame),
-    ?assertEqual({ok, {recv, SenderMac, SenderIp, TargetMac, TargetIp}}, Result).
+    ?assertEqual({ok, {reply, SenderMac, SenderIp, TargetMac, TargetIp}}, Result).
 
 broadcast_request_frame_layout_test() ->
     SenderMac = <<2, 0, 0, 0, 0, 1>>,

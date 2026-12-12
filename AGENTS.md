@@ -40,6 +40,21 @@ open us up to forgetting to validate!
 - **Domain invariants** - What must always be true about this component, and
   where is that guaranteed?
 
+**Don't**
+
+```erlang
+-type operation() :: send | recv.
+```
+
+A NIC can send or receive either ARP operation. Name the operation
+encoded in the packet so both ends describe it the same way.
+
+**Do**
+
+```erlang
+-type operation() :: request | reply.
+```
+
 # Model the domain with types
 
 - **Bounded vocabularies** - Use unions of atoms for metric names, trace

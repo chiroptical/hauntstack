@@ -43,10 +43,10 @@ broadcast_request_gets_unicast_reply_from_target(_Config) ->
     {ok, [Reply]} = network_interface_card:get_buffer(A),
     ?assertMatch({_, TraceId, _}, ethernet:trace_tag(Reply)),
     UnknownTargetMac = <<0:48>>,
-    ExpectedRequest = {send, MacA, IpA, UnknownTargetMac, IpB},
+    ExpectedRequest = {request, MacA, IpA, UnknownTargetMac, IpB},
     {ok, DecodedRequest} = address_resolution:decode_frame(Request),
     ?assertEqual(ExpectedRequest, DecodedRequest),
-    {ok, {recv, ResolvedMac, IpB, MacA, IpA}} = address_resolution:decode_frame(Reply),
+    {ok, {reply, ResolvedMac, IpB, MacA, IpA}} = address_resolution:decode_frame(Reply),
     ?assertEqual({ok, ResolvedMac}, network_interface_card:get_mac(B)),
     ?assertEqual({ok, [Request]}, network_interface_card:get_buffer(B)),
     ?assertEqual({ok, [Flooded]}, network_interface_card:get_buffer(C)).
