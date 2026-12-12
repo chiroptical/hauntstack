@@ -13,8 +13,6 @@
 
 -export([
     connect/2,
-    disconnect/2,
-    send/3,
     on_connect/2,
     on_disconnect/2,
     on_receive/3
@@ -34,12 +32,6 @@ create(Ports) ->
 
 connect(Endpoint, Wire) ->
     wire:connect({?MODULE, Endpoint}, Wire).
-
-disconnect(Endpoint, Wire) ->
-    wire:disconnect({?MODULE, Endpoint}, Wire).
-
-send(Endpoint, Wire, Msg) ->
-    wire:send({?MODULE, Endpoint}, Wire, Msg).
 
 on_connect(Endpoint, Wire) ->
     gen_server:call(Endpoint, {connect, Wire}, 5000).
@@ -108,7 +100,7 @@ flood([{Wire, Port} | Wires], Msg) ->
 
 send_on_port(Name, Port, Wire, Msg) ->
     hauntstack_trace:span(Name, #{egress_port => Port}, fun() ->
-        wire:send({?MODULE, self()}, Wire, Msg)
+        wire:send(Wire, Msg)
     end).
 
 -spec learn(ethernet:mac(), switch_port(), #{ethernet:mac() => switch_port()}) ->

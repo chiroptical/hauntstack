@@ -35,7 +35,7 @@ broadcast_request_gets_unicast_reply_from_target(_Config) ->
     {ok, Frame} = address_resolution:request_frame(MacA, IpA, IpB),
     TraceId = 12345,
     Tag = #trace_tag{flags = 1, trace_id = TraceId, parent_id = 1},
-    ok = network_interface_card:send(A, WireA, ethernet:set_trace_tag(Frame, Tag)),
+    ok = network_interface_card:send(A, ethernet:set_trace_tag(Frame, Tag)),
     wait_for:forwarding([WireA], Switch, [WireB, WireC]),
 
     {ok, [Request]} = network_interface_card:get_buffer(B),
@@ -71,6 +71,6 @@ broadcast_request_gets_unicast_reply_from_target(_Config) ->
 connect_node(Switch, Ip) ->
     {ok, Nic} = network_interface_card:create(Ip),
     {ok, Wire} = wire:create(),
-    ok = multiport_switch:connect(Switch, Wire),
-    ok = network_interface_card:connect(Nic, Wire),
+    {ok, _} = multiport_switch:connect(Switch, Wire),
+    {ok, _} = network_interface_card:connect(Nic, Wire),
     {Nic, Wire}.

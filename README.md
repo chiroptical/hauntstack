@@ -23,7 +23,7 @@ and payload. Wire haunts should modify only the frame returned by
 Endpoints started with `network_endpoint:start_link/2` receive frames with their trace tags intact
 in `handle_frame/3` with their receive span active. They can call
 `hauntstack_trace:event/2` or use the OpenTelemetry API directly. A forward or
-fresh reply sent through `wire:send/3` inherits that span.
+fresh reply sent through `wire:send/2` inherits that span.
 
 # Parts
 
