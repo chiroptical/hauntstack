@@ -67,6 +67,7 @@ get_ip_address(Endpoint) ->
     gen_server:call(Endpoint, get_ip_address, 5000).
 
 -doc "Broadcast an ARP request for TargetIp on the connected wire.".
+-spec request_address(pid(), ipv4:address()) -> ok | {error, wire_not_connected}.
 request_address(Endpoint, <<_:32>> = TargetIp) ->
     gen_server:call(Endpoint, {request_address, TargetIp, otel_ctx:get_current()}, 5000).
 
@@ -180,6 +181,8 @@ handle_call(get_mac, _From, #state{mac = Mac} = State) ->
     {reply, {ok, Mac}, State};
 handle_call(get_ip_address, _From, State) ->
     {reply, {ok, State#state.ip_address}, State};
+handle_call({request_address, _TargetIp, _Context}, _From, #state{link = down} = State) ->
+    {reply, {error, wire_not_connected}, State};
 handle_call({request_address, TargetIp, Context}, _From, #state{link = {up, Wire}} = State) ->
     {Result, _} = otel_ctx:with_ctx(Context, fun() ->
         send_arp_request(TargetIp, Wire, State)

@@ -1,8 +1,11 @@
 -module(network_interface_card_SUITE).
 
+-import_record(address_resolution, [arp_packet]).
+
 -include_lib("eunit/include/eunit.hrl").
 
 -export([
+    request_while_disconnected/1,
     basic/1
 ]).
 
@@ -14,8 +17,25 @@
 
 all() ->
     [
+        request_while_disconnected,
         basic
     ].
+
+request_while_disconnected(_Config) ->
+    {ok, Nic} = network_interface_card:create(<<1:32>>),
+    Target = <<2:32>>,
+    ?assertEqual({error, wire_not_connected}, network_interface_card:request_address(Nic, Target)),
+
+    {ok, Wire} = wire:create(),
+    {ok, Peer} = network_interface_card:create(Target),
+    ok = network_interface_card:connect(Nic, Wire),
+    ok = network_interface_card:connect(Peer, Wire),
+    ok = network_interface_card:request_address(Nic, Target),
+    [Frame] = await_delivery(Peer, erlang:monotonic_time(millisecond) + 1000),
+    ?assertMatch(
+        {ok, #arp_packet{operation = request, target_ip = Target}},
+        address_resolution:decode_frame(Frame)
+    ).
 
 basic(_Config) ->
     {ok, WirePid} = wire:create(),
