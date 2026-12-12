@@ -32,6 +32,17 @@ Queries such as `get_buffer/1` return a snapshot. In tests, use
 `wait_for:dispatch(A)` before `wait_for:delivery(Wire)` to synchronize with
 the outbound request before reading B's buffer.
 
+To initiate a same-link echo exchange, pass a request to the host.
+
+```erlang
+{ok, Request} = icmp:request(1, 2, ~"hello"),
+ok = host:send_echo_request(A, <<2:32>>, Request).
+```
+
+The host queues the IPv4 datagram until ARP resolves the destination.
+A link loss clears the queue and the ARP cache. The peer answers echo
+requests automatically. The sender records incoming replies in its buffer.
+
 # Tracing
 
 Ordinary runs start the OpenTelemetry API. A send starts a trace when there is
@@ -68,9 +79,9 @@ fresh reply sent through `wire:send/2` inherits that span.
         - Rest of Header - 32 bits
         - Messages - https://en.wikipedia.org/wiki/Internet_Control_Message_Protocol#Control_messages 
             - Start with echo request/reply
-- [ ] Host with a single Ethernet interface
+- [x] Host with a single Ethernet interface
     - [x] Test an ARP request/reply between two hosts
-    - [ ] Test an ICMP echo request/reply between two hosts
+    - [x] Test an ICMP echo request/reply between two hosts
 - [ ] Add router network endpoint
     - [ ] ipv4:encode/decode extended to deal with TTL properly
 - [ ] UDP
