@@ -1,6 +1,8 @@
 -module(network_interface_card).
 -moduledoc "Network interface card for a simulated Ethernet link.".
 
+-import_record(address_resolution, [arp_packet]).
+
 -export_type([state/0]).
 -behavior(network_endpoint).
 
@@ -122,7 +124,30 @@ handle_payload(address_resolution_protocol, Payload, Wire, State) ->
 handle_payload(_Type, _Payload, _Wire, _State) ->
     ok.
 
-handle_arp({request, SenderMac, SenderIp, _, TargetIp}, Wire, #state{mac = Mac, ip_address = Ip}) ->
+handle_arp(#arp_packet{operation = request} = Request, Wire, State) ->
+    handle_arp_request(Request, Wire, State);
+handle_arp(
+    #arp_packet{operation = reply, sender_mac = ReplyMac, sender_ip = ReplyIp, target_ip = Ip},
+    _Wire,
+    #state{ip_address = Ip}
+) ->
+    hauntstack_trace:event(arp_reply_receive, #{
+        arp_responder_mac => hauntstack_trace:mac(ReplyMac),
+        arp_responder_ip => hauntstack_trace:ip(ReplyIp)
+    }),
+    ok;
+handle_arp(#arp_packet{operation = reply}, _Wire, _State) ->
+    hauntstack_trace:event(nic_frame_not_for_us, #{
+        reason => ~"ARP reply target IP is not this NIC's IP"
+    }).
+
+handle_arp_request(
+    #arp_packet{
+        sender_mac = SenderMac, sender_ip = SenderIp, target_ip = TargetIp
+    },
+    Wire,
+    #state{mac = Mac, ip_address = Ip}
+) ->
     hauntstack_trace:event(arp_request_receive, #{
         arp_sender_ip => hauntstack_trace:ip(SenderIp),
         arp_target_ip => hauntstack_trace:ip(TargetIp)
@@ -139,17 +164,7 @@ handle_arp({request, SenderMac, SenderIp, _, TargetIp}, Wire, #state{mac = Mac, 
             hauntstack_trace:event(nic_frame_not_for_us, #{
                 reason => ~"ARP request target IP is not this NIC's IP"
             })
-    end;
-handle_arp({reply, ReplyMac, ReplyIp, _, Ip}, _Wire, #state{ip_address = Ip}) ->
-    hauntstack_trace:event(arp_reply_receive, #{
-        arp_responder_mac => hauntstack_trace:mac(ReplyMac),
-        arp_responder_ip => hauntstack_trace:ip(ReplyIp)
-    }),
-    ok;
-handle_arp({reply, _, _, _, _}, _Wire, _State) ->
-    hauntstack_trace:event(nic_frame_not_for_us, #{
-        reason => ~"ARP reply target IP is not this NIC's IP"
-    }).
+    end.
 
 send_arp_request(TargetIp, Wire, #state{mac = Mac, ip_address = Ip}) ->
     {ok, Frame} = address_resolution:request_frame(Mac, Ip, TargetIp),

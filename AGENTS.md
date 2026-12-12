@@ -77,6 +77,35 @@ encoded in the packet so both ends describe it the same way.
 -type port_status() :: {connected | disconnected, pid() | undefined}.
 ```
 
+## Naming ARP addresses
+
+**Don't**
+
+```erlang
+-spec decode(binary()) ->
+    {ok, {operation(), binary(), binary(), binary(), binary()}} | {error, decode_error()}.
+```
+
+The tuple hides which addresses belong to the sender and loses the
+widths guaranteed by the decoder. A [native record](#use-native-records)
+lets callers match only the fields they need.
+
+**Do**
+
+```erlang
+-record #arp_packet{
+    operation :: operation(),
+    sender_mac :: ethernet:mac(),
+    sender_ip :: ipv4:address(),
+    target_mac :: ethernet:mac(),
+    target_ip :: ipv4:address()
+}.
+
+-type decode_result() :: {ok, #arp_packet{}} | {error, decode_error()}.
+
+-spec decode(binary()) -> decode_result().
+```
+
 # Let it crash
 
 In Erlang, the supervisor is intended to be the place we recover from unexpected

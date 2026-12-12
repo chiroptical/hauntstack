@@ -1,5 +1,7 @@
 -module(address_resolution_tests).
 
+-import_record(address_resolution, [arp_packet]).
+
 -include_lib("eunit/include/eunit.hrl").
 
 roundtrip_test() ->
@@ -11,7 +13,16 @@ roundtrip_test() ->
         SrcNicMac, SrcIpAddr, DestNicMac, DestIpAddr, request
     ),
     Result = address_resolution:decode(Encoded),
-    ?assertEqual(Result, {ok, {request, SrcNicMac, SrcIpAddr, DestNicMac, DestIpAddr}}).
+    ?assertEqual(
+        Result,
+        {ok, #arp_packet{
+            operation = request,
+            sender_mac = SrcNicMac,
+            sender_ip = SrcIpAddr,
+            target_mac = DestNicMac,
+            target_ip = DestIpAddr
+        }}
+    ).
 
 request_frame_roundtrip_test() ->
     SenderMac = <<2, 0, 0, 0, 0, 1>>,
@@ -19,7 +30,16 @@ request_frame_roundtrip_test() ->
     TargetIp = <<192, 0, 2, 2>>,
     {ok, Frame} = address_resolution:request_frame(SenderMac, SenderIp, TargetIp),
     Result = address_resolution:decode_frame(Frame),
-    ?assertEqual({ok, {request, SenderMac, SenderIp, <<0:48>>, TargetIp}}, Result).
+    ?assertEqual(
+        {ok, #arp_packet{
+            operation = request,
+            sender_mac = SenderMac,
+            sender_ip = SenderIp,
+            target_mac = <<0:48>>,
+            target_ip = TargetIp
+        }},
+        Result
+    ).
 
 reply_frame_roundtrip_test() ->
     SenderMac = <<2, 0, 0, 0, 0, 2>>,
@@ -28,7 +48,16 @@ reply_frame_roundtrip_test() ->
     TargetIp = <<192, 0, 2, 1>>,
     {ok, Frame} = address_resolution:reply_frame(SenderMac, SenderIp, TargetMac, TargetIp),
     Result = address_resolution:decode_frame(Frame),
-    ?assertEqual({ok, {reply, SenderMac, SenderIp, TargetMac, TargetIp}}, Result).
+    ?assertEqual(
+        {ok, #arp_packet{
+            operation = reply,
+            sender_mac = SenderMac,
+            sender_ip = SenderIp,
+            target_mac = TargetMac,
+            target_ip = TargetIp
+        }},
+        Result
+    ).
 
 broadcast_request_frame_layout_test() ->
     SenderMac = <<2, 0, 0, 0, 0, 1>>,

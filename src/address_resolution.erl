@@ -5,7 +5,17 @@ Ethernet/IPv4 ARP requests and replies.
 
 -import_record(ethernet, [frame]).
 
--export_type([encode_error/0, decode_error/0, operation/0]).
+-record #arp_packet{
+    operation :: operation(),
+    sender_mac :: ethernet:mac(),
+    sender_ip :: ipv4:address(),
+    target_mac :: ethernet:mac(),
+    target_ip :: ipv4:address()
+}.
+
+-export_record([arp_packet]).
+
+-export_type([encode_error/0, decode_error/0, operation/0, decode_result/0]).
 
 -export([
     request_frame/3,
@@ -99,8 +109,9 @@ encode(_, _, _, _, _) ->
 
 -type decode_error() :: invalid_arp_message.
 
--spec decode(binary()) ->
-    {ok, {operation(), binary(), binary(), binary(), binary()}} | {error, decode_error()}.
+-type decode_result() :: {ok, #arp_packet{}} | {error, decode_error()}.
+
+-spec decode(binary()) -> decode_result().
 decode(
     <<
         % Hardware type (16 bits). Value 1 identifies Ethernet.
@@ -120,7 +131,13 @@ decode(
 ) ->
     maybe
         {ok, Operation} ?= decode_operation(Opcode),
-        {ok, {Operation, SenderMac, SenderIp, TargetMac, TargetIp}}
+        {ok, #arp_packet{
+            operation = Operation,
+            sender_mac = SenderMac,
+            sender_ip = SenderIp,
+            target_mac = TargetMac,
+            target_ip = TargetIp
+        }}
     end;
 decode(_) ->
     {error, invalid_arp_message}.
