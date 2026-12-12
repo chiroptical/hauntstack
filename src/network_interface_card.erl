@@ -3,7 +3,7 @@
 
 -import_record(address_resolution, [arp_packet]).
 
--export_type([state/0]).
+-export_type([state/0, message_buffer/0, query/0]).
 -behavior(network_endpoint).
 
 -import_record(ethernet, [frame]).
@@ -21,6 +21,9 @@
 
 -export([
     start_link/2,
+    handle_connect/2,
+    handle_disconnect/2,
+    handle_query/2,
     handle_frame/3,
     handle_call/3,
     handle_link_down/2,
@@ -43,19 +46,22 @@ send(Endpoint, Frame) ->
 -doc """
 This is useful in tests when encoding ethernet frames
 """.
+-spec get_mac(pid()) -> {ok, ethernet:mac()}.
 get_mac(Endpoint) ->
-    gen_server:call(Endpoint, get_mac, 5000).
+    network_endpoint:query(Endpoint, get_mac).
 
+-spec get_ip_address(pid()) -> {ok, ipv4:address()}.
 get_ip_address(Endpoint) ->
-    gen_server:call(Endpoint, get_ip_address, 5000).
+    network_endpoint:query(Endpoint, get_ip_address).
 
 -doc "Broadcast an ARP request for TargetIp on the connected wire.".
 -spec request_address(pid(), ipv4:address()) -> ok | {error, wire_not_connected}.
 request_address(Endpoint, <<_:32>> = TargetIp) ->
     gen_server:call(Endpoint, {request_address, TargetIp, otel_ctx:get_current()}, 5000).
 
+-spec get_buffer(pid()) -> {ok, message_buffer()}.
 get_buffer(Endpoint) ->
-    gen_server:call(Endpoint, get_buffer, 5000).
+    network_endpoint:query(Endpoint, get_buffer).
 
 -spec start_link(ethernet:mac(), ipv4:address()) -> gen_server:start_ret().
 start_link(Mac, <<_:32>> = Ip) ->
@@ -72,11 +78,12 @@ start_link(Mac, <<_:32>> = Ip) ->
 
 -opaque state() :: #state{}.
 
--spec init({ethernet:mac(), ipv4:address()}) -> {ok, state()}.
+-spec init({ethernet:mac(), ipv4:address()}) -> state().
 init({Mac, Ip}) ->
     ok = proc_lib:set_label(<<"nic ", (hauntstack_trace:ip(Ip))/binary>>),
-    {ok, #state{mac = Mac, ip_address = Ip, link = down, buffer = []}}.
+    #state{mac = Mac, ip_address = Ip, link = down, buffer = []}.
 
+-spec handle_frame(wire:connection(), binary(), state()) -> state().
 handle_frame(Wire, Msg, #state{mac = Mac, ip_address = Ip, link = {up, Wire}} = State) ->
     hauntstack_trace:set_attributes(#{
         nic_mac => hauntstack_trace:mac(Mac),
@@ -96,9 +103,9 @@ handle_frame(Wire, Msg, #state{mac = Mac, ip_address = Ip, link = {up, Wire}} = 
                 reason => atom_to_binary(Reason)
             })
     end,
-    {noreply, State#state{buffer = [Msg | State#state.buffer]}};
+    State#state{buffer = [Msg | State#state.buffer]};
 handle_frame(_Wire, _Msg, State) ->
-    {noreply, State}.
+    State.
 
 handle_payload(address_resolution_protocol, Payload, Wire, State) ->
     case address_resolution:decode(Payload) of
@@ -165,27 +172,37 @@ handle_call({send, _, _}, _From, #state{link = down} = State) ->
 handle_call({send, Frame, Context}, _From, #state{link = {up, Connection}} = State) ->
     {ok, _} = otel_ctx:with_ctx(Context, fun() -> wire:send(Connection, Frame) end),
     {reply, ok, State};
-handle_call(get_mac, _From, #state{mac = Mac} = State) ->
-    {reply, {ok, Mac}, State};
-handle_call(get_ip_address, _From, State) ->
-    {reply, {ok, State#state.ip_address}, State};
 handle_call({request_address, _TargetIp, _Context}, _From, #state{link = down} = State) ->
     {reply, {error, wire_not_connected}, State};
 handle_call({request_address, TargetIp, Context}, _From, #state{link = {up, Wire}} = State) ->
     {Result, _} = otel_ctx:with_ctx(Context, fun() ->
         send_arp_request(TargetIp, Wire, State)
     end),
-    {reply, Result, State};
-handle_call(get_buffer, _From, #state{buffer = Buffer} = State) ->
-    {reply, {ok, Buffer}, State};
-handle_call({connect, Connection}, _From, #state{link = down} = State) ->
-    {reply, ok, State#state{link = {up, Connection}}};
-handle_call({connect, _}, _From, State) ->
-    {reply, {error, wire_connect_failed}, State};
-handle_call({disconnect, Connection}, _From, #state{link = {up, Connection}} = State) ->
-    {reply, ok, State#state{link = down}};
-handle_call({disconnect, _}, _From, State) ->
-    {reply, {error, wire_disconnect_failed}, State}.
+    {reply, Result, State}.
 
+-type query() :: get_mac | get_ip_address | get_buffer.
+
+-spec handle_query(query(), state()) -> {ok, ethernet:mac() | ipv4:address() | message_buffer()}.
+handle_query(get_mac, #state{mac = Mac}) ->
+    {ok, Mac};
+handle_query(get_ip_address, #state{ip_address = Ip}) ->
+    {ok, Ip};
+handle_query(get_buffer, #state{buffer = Buffer}) ->
+    {ok, Buffer}.
+
+-spec handle_connect(wire:connection(), state()) -> {ok, state()} | {error, wire_connect_failed}.
+handle_connect(Connection, #state{link = down} = State) ->
+    {ok, State#state{link = {up, Connection}}};
+handle_connect(_, #state{link = {up, _}}) ->
+    {error, wire_connect_failed}.
+
+-spec handle_disconnect(wire:connection(), state()) ->
+    {ok, state()} | {error, wire_disconnect_failed}.
+handle_disconnect(Connection, #state{link = {up, Connection}} = State) ->
+    {ok, State#state{link = down}};
+handle_disconnect(_, _) ->
+    {error, wire_disconnect_failed}.
+
+-spec handle_link_down(wire:connection(), state()) -> state().
 handle_link_down(Connection, #state{link = {up, Connection}} = State) ->
-    {noreply, State#state{link = down}}.
+    State#state{link = down}.

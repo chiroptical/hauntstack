@@ -14,6 +14,9 @@
 
 -export([
     start_link/2,
+    handle_connect/2,
+    handle_disconnect/2,
+    handle_query/2,
     handle_frame/3,
     handle_call/3,
     handle_link_down/2,
@@ -47,15 +50,15 @@ start_link(Mac, Ports) ->
 
 -opaque state() :: #state{}.
 
--spec init({ethernet:mac(), pos_integer()}) -> {ok, state()}.
+-spec init({ethernet:mac(), pos_integer()}) -> state().
 init({Mac, Ports}) ->
     ok = proc_lib:set_label(<<"switch ", (hauntstack_trace:mac(Mac))/binary>>),
-    {ok, #state{
+    #state{
         mac = Mac,
         down_links = sets:from_list(lists:seq(1, Ports)),
         up_links = #{},
         content_addressable_memory = #{}
-    }}.
+    }.
 
 -spec get_broadcast_wires(wire:connection(), up_links()) ->
     list({wire:connection(), switch_port()}).
@@ -107,6 +110,7 @@ learn(Mac, Port, Cam) ->
     end,
     NextCam.
 
+-spec handle_frame(wire:connection(), binary(), state()) -> state().
 handle_frame(
     Wire, Msg, #state{up_links = UpLinks, content_addressable_memory = Cam} = State
 ) ->
@@ -117,17 +121,17 @@ handle_frame(
                 NextCam = learn(SrcMac, PortNumber, Cam),
                 DestPort = lookup(DestMac, NextCam),
                 ok = forward(DestPort, PortNumber, Wire, UpLinks, Msg),
-                {noreply, State#state{content_addressable_memory = NextCam}}
+                State#state{content_addressable_memory = NextCam}
             else
                 {error, Reason} ->
                     hauntstack_trace:event(ethernet_decode_failed, #{
                         reason => atom_to_binary(Reason)
                     }),
                     logger:error("Unable to parse ethernet frame"),
-                    {noreply, State}
+                    State
             end;
         #{} ->
-            {noreply, State}
+            State
     end.
 
 lookup(<<16#FFFFFFFFFFFF:48>>, _Cam) ->
@@ -171,29 +175,38 @@ forward(KnownPort, IngressPort, _Wire, UpLinks, Msg) ->
             send_on_port(~"switch.unicast", KnownPort, KnownWire, Msg)
     end.
 
-handle_call(
-    {connect, Connection}, _From, #state{down_links = DownLinks, up_links = UpLinks} = State
-) ->
+handle_call(Request, _From, _State) ->
+    error({unsupported_call, Request}).
+
+-spec handle_query(term(), state()) -> {error, unsupported_query}.
+handle_query(_Query, _State) ->
+    {error, unsupported_query}.
+
+-spec handle_connect(wire:connection(), state()) -> {ok, state()} | {error, no_available_ports}.
+handle_connect(Connection, #state{down_links = DownLinks, up_links = UpLinks} = State) ->
     case sets:to_list(DownLinks) of
         [] ->
-            {reply, {error, no_available_ports}, State};
+            {error, no_available_ports};
         [PortNumber | RemainingPorts] ->
-            {reply, ok, State#state{
+            {ok, State#state{
                 down_links = sets:from_list(RemainingPorts),
                 up_links = UpLinks#{Connection => PortNumber}
             }}
-    end;
-handle_call({disconnect, Connection}, _From, #state{up_links = UpLinks} = State) ->
-    case UpLinks of
-        #{Connection := Number} ->
-            {reply, ok, link_down(Connection, Number, State)};
-        #{} ->
-            {reply, {error, wire_not_connected}, State}
     end.
 
+-spec handle_disconnect(wire:connection(), state()) -> {ok, state()} | {error, wire_not_connected}.
+handle_disconnect(Connection, #state{up_links = UpLinks} = State) ->
+    case UpLinks of
+        #{Connection := Number} ->
+            {ok, link_down(Connection, Number, State)};
+        #{} ->
+            {error, wire_not_connected}
+    end.
+
+-spec handle_link_down(wire:connection(), state()) -> state().
 handle_link_down(Connection, #state{up_links = UpLinks} = State) ->
     #{Connection := Number} = UpLinks,
-    {noreply, link_down(Connection, Number, State)}.
+    link_down(Connection, Number, State).
 
 link_down(Connection, Number, State) ->
     Cam = State#state.content_addressable_memory,

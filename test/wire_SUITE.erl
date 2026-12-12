@@ -62,9 +62,10 @@ connect_disconnect(_Config) ->
 connect_connect(_Config) ->
     {ok, WirePid} = wire:create(),
     {ok, NicPid} = network_interface_card:create(<<1:32>>),
-    {ok, _} = network_interface_card:connect(NicPid, WirePid),
+    {ok, Original} = network_interface_card:connect(NicPid, WirePid),
     Two = network_interface_card:connect(NicPid, WirePid),
-    ?assertEqual({error, unable_to_connect_wire}, Two).
+    ?assertEqual({error, unable_to_connect_wire}, Two),
+    ok = wire:disconnect(Original).
 
 init_per_suite(Config) ->
     {ok, _} = application:ensure_all_started(hauntstack),
