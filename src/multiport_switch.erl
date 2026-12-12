@@ -209,6 +209,4 @@ handle_call({disconnect, Wire}, _From, #state{up_links = UpLinks} = State) ->
             }};
         #{} ->
             {reply, {error, wire_not_connected}, State}
-    end;
-handle_call(_Msg, _From, State) ->
-    {reply, ok, State}.
+    end.

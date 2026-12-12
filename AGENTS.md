@@ -67,6 +67,32 @@ open us up to forgetting to validate!
 In Erlang, the supervisor is intended to be the place we recover from unexpected
 errors. This doesn't mean we shouldn't recover from _any_ errors.
 
+**Don't**
+
+```erlang
+handle_call(_Msg, _From, State) ->
+    {reply, ok, State}.
+```
+
+This clause answered `{conect, Wire}` with `ok` without connecting anything.
+End the last supported clause with a period. A missing connection gets
+an explicit reply and a misspelled call raises `function_clause`.
+
+**Do**
+
+```erlang
+handle_call({disconnect, Wire}, _From, #state{up_links = UpLinks} = State) ->
+    case UpLinks of
+        #{Wire := PortNumber} ->
+            {reply, ok, State#state{
+                up_links = maps:remove(Wire, UpLinks),
+                down_links = sets:add_element(PortNumber, State#state.down_links)
+            }};
+        #{} ->
+            {reply, {error, wire_not_connected}, State}
+    end.
+```
+
 ## Prefer `maybe` expressions
 
 Keep the happy path easy to read. Use `=` for assumptions that should hold
