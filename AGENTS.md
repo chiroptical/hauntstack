@@ -128,7 +128,10 @@ an explicit reply and a misspelled call raises `function_clause`.
 handle_call({disconnect, Wire}, _From, #state{up_links = UpLinks} = State) ->
     case UpLinks of
         #{Wire := PortNumber} ->
+            Cam = State#state.content_addressable_memory,
+            NextCam = maps:filter(fun(_, Port) -> Port =/= PortNumber end, Cam),
             {reply, ok, State#state{
+                content_addressable_memory = NextCam,
                 up_links = maps:remove(Wire, UpLinks),
                 down_links = sets:add_element(PortNumber, State#state.down_links)
             }};
