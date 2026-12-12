@@ -1,0 +1,162 @@
+# Parse, don't validate
+
+At module boundaries, you should parse. In this example, `#checksummed_frame{}`
+is an internal structure which outside callers can't generate.
+
+```erlang
+ decode_packet(Msg, ExpectedType) ->
+    maybe
+        {ok, _, Frame} ?= frame_trace:decode(Msg),
+        {ok, #checksummed_frame{header = Header, payload = Payload}} ?= parse_checksum(Frame),
+    % ...
+```
+
+Code like,
+
+```erlang
+ok ?= validate_checksum(Frame),
+<<Header:14/binary, Checksum:32, Payload/binary>> = Frame,
+% ...
+```
+
+open us up to forgetting to validate!
+
+# State ownership
+
+- **Implicit state** - Storing device identity in the process dictionary
+  makes dependencies less visible and obscures where state lives.
+- **Unnecessary shared state** - Introducing an ETS table adds questions
+  about ownership, lifetime, and cleanup that may be avoidable with ordinary
+  Erlang data structures.
+
+# Domain responsibilities
+
+- **Ubiquitous language** - Use the terminology of the networking domain
+  consistently across modules, functions, types, and tests.
+- **Encapsulation** - A caller should be able to express its intent without
+  understanding how another component fulfills it.
+- **Domain boundaries** - Which component owns this behavior? Which component
+  owns the state necessary to implement it?
+- **Domain invariants** - What must always be true about this component, and
+  where is that guaranteed?
+
+# Model the domain with types
+
+- **Bounded vocabularies** - Use unions of atoms for metric names, trace
+  events, and metadata keys. When we rename a metric, updating its type
+  helps us find callers that still use the old name.
+
+## Do
+
+```erlang
+-type mac() :: <<_:48>>.
+-type ether_type() :: ipv4 | address_resolution_protocol.
+-type port_status() :: disconnected | {connected, pid()}.
+```
+
+## Don't
+
+```erlang
+-type mac() :: binary().
+-type ether_type() :: atom().
+-type port_status() :: {connected | disconnected, pid() | undefined}.
+```
+
+# Let it crash
+
+In Erlang, the supervisor is intended to be the place we recover from unexpected
+errors. This doesn't mean we shouldn't recover from _any_ errors.
+
+## Prefer `maybe` expressions
+
+Keep the happy path easy to read. Use `=` for assumptions that should hold
+and `?=` for failures we expect. Without an `else` clause, a failed `?=`
+returns the unmatched value from the `maybe` expression.
+
+```erlang
+maybe
+    {ok, Mac} = network_interface_card:get_mac(Nic),
+    {ok, Frame} ?= ethernet:encode(Mac, DestMac, Payload, Options),
+    ok = network_interface_card:send(Nic, Wire, Frame)
+end
+```
+
+# Use native records
+
+```erlang
+-import_record(ethernet, [frame]).
+
+payload(#frame{payload = Payload}) ->
+    Payload.
+```
+
+# DRY is not a strict rule
+
+Let abstractions emerge naturally. Don't force them just to eliminate
+duplication. Pre-emtive DRY doesn't allow callsites to diverge as a domain
+evolves.
+
+# What deserves a test?
+
+- **Duplicated coverage** - `traced_exchange/1` reran the entire ARP integration
+  test to collect spans.
+- **Testing dependencies** - The test exercised OpenTelemetry's span collection
+  and propagation machinery.
+- **Brittle assertions** - The test expected exactly 15 spans in a specific
+  hierarchy. Changing `nic.ignore` from a span to an event would have broken
+  it even though the network behavior stayed the same.
+- **Unexpected errors** - Removing a catch-all from `handle_call/3` allows
+  unexpected requests to crash. There's little value in testing that Erlang
+  raises `function_clause` when no clause matches.
+
+# Testing asynchronous systems
+
+- **Arbitrary sleeps** - Waiting a fixed amount of time makes tests sensitive
+  to machine performance and scheduler load.
+- **Assumptions about message ordering** - Messages traveling through
+  different processes can arrive in an unexpected order.
+- **Observable preconditions** - A switch forwarding test was flaky because
+  it assumed a MAC address had already been learned. The test needed to wait
+  for the CAM table entry before proceeding.
+
+**Don't**
+
+```erlang
+ok = network_interface_card:send(NicOnePid, WirePid, Frame),
+{ok, OneBuffer} = network_interface_card:get_buffer(NicOnePid),
+?assertEqual([], OneBuffer),
+{ok, TwoBuffer} = network_interface_card:get_buffer(NicTwoPid),
+?assertMatch([_], TwoBuffer).
+```
+
+The sender can answer while the frame is still queued at the wire. The
+receiver can then return an empty buffer. Wait until the receiver reports
+a nonempty buffer and assert on that same observation.
+
+**Do**
+
+```erlang
+ok = network_interface_card:send(NicOnePid, WirePid, Frame),
+Deadline = erlang:monotonic_time(millisecond) + 1000,
+[Received] = await_delivery(NicTwoPid, Deadline),
+{ok, OneBuffer} = network_interface_card:get_buffer(NicOnePid),
+?assertEqual([], OneBuffer),
+?assertEqual(ethernet:decode(Frame), ethernet:decode(Received)).
+```
+
+# Readability
+
+- **Intermediate bindings** - Would binding the result to a variable simplify
+  the syntax or make the code easier to read? For example, binding the
+  checksum to `Checksum` can make the binary layout easier to scan.
+- **Unnecessary indirection** - Extracting a single event emission into a
+  helper forces the reader to jump elsewhere to understand what happened.
+
+# Scope discipline
+
+- **Adjacent features** - Implementing IPv4 doesn't require implementing ICMP
+  in the same pull request.
+- **Speculative functionality** - Leave room for future requirements without
+  implementing them before they're needed.
+- **Unrelated improvements** - Discovering an opportunity to refactor
+  something doesn't necessarily make it part of the current task.
