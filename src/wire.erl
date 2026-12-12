@@ -7,17 +7,15 @@ The wire drops frames from expired handles or when the other end is down.
 
 -behavior(gen_server).
 
--export_type([connection/0, endpoint/0]).
+-export_type([connection/0]).
 -export([create/0, connect/2, disconnect/1, send/2, monitor/1]).
 -export([
     start_link/1, handle_cast/2, handle_info/2, handle_call/3, init/1, code_change/3, terminate/2
 ]).
 
--type endpoint() :: {module(), pid()}.
-
 -record #connection{
     wire :: pid(),
-    endpoint :: endpoint(),
+    endpoint :: network_endpoint:endpoint(),
     reference :: reference()
 }.
 
@@ -35,9 +33,9 @@ create() ->
 start_link(Id) ->
     gen_server:start_link(?MODULE, Id, []).
 
--spec connect(endpoint(), pid()) ->
+-spec connect(network_endpoint:endpoint(), pid()) ->
     {ok, connection()} | {error, wire_fully_connected | unable_to_connect_wire}.
-connect(Endpoint, Wire) ->
+connect(Endpoint, Wire) when is_pid(Endpoint) ->
     gen_server:call(Wire, {connect, Endpoint}, 5000).
 
 -spec disconnect(connection()) ->
@@ -51,7 +49,7 @@ monitor(#connection{wire = Wire} = Connection) ->
     erlang:monitor(process, Wire, [{tag, {'DOWN', Connection}}]).
 
 -spec send(connection(), binary()) -> ok.
-send(#connection{wire = Wire, endpoint = {_, Sender}} = Connection, Msg) ->
+send(#connection{wire = Wire, endpoint = Sender} = Connection, Msg) ->
     Attributes = #{
         sender_pid => hauntstack_trace:pid(Sender), wire_pid => hauntstack_trace:pid(Wire)
     },

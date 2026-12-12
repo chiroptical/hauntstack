@@ -1,11 +1,8 @@
 -module(network_endpoint).
 -moduledoc """
-A network endpoint is a behavior to unify the interface for building network
-topology and sending messages over connected endpoints. All endpoints are
-connected by wires which control the flow of information in the network.
-
-The module `network_interface_card` implements this behavior which allows us to
-write code like,
+Each endpoint runs a device module in a shared gen_server implementation.
+Wires address endpoints by PID. Keep the handle returned by wire:connect/2
+to disconnect that specific attachment with wire:disconnect/1.
 
 ```erlang
 {ok, Wire} = wire:create(),
@@ -19,42 +16,17 @@ Payload = ~"hello world",
 {ok, Frame} = ethernet:encode(SrcMac, DestMac, Payload, ethernet:options(ipv4)),
 ok = network_interface_card:send(Nic, Frame).
 ```
-
-# Future considerations
-
-May want to narrow the return type for the synchronous calls. It will simplify
-handling `wire.erl` when these callbacks fail, e.g. if it is already connected
-to another wire.
 """.
 
 -behavior(gen_server).
 
--export([start_link/2, init/1, handle_call/3, handle_cast/2, handle_info/2]).
--export([notify_connect/2, notify_disconnect/2, deliver/3]).
+-export_type([endpoint/0]).
+-export([start_link/2, notify_connect/2, notify_disconnect/2, deliver/3]).
+-export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 
--doc """
-Attach this endpoint to a wire. Keep the returned handle to disconnect this
-attachment with `wire:disconnect/1`. The endpoint receives it through `on_connect/2`.
-""".
--callback connect(Endpoint :: pid(), Wire :: pid()) ->
-    {ok, wire:connection()} | {error, wire_fully_connected | unable_to_connect_wire}.
-
--doc """
-A synchronous callback for a network endpoint to determine how it wants to store
-the opaque connection supplied by the wire.
-""".
--callback on_connect(Endpoint :: pid(), Connection :: wire:connection()) -> Reply :: term().
-
--doc """
-Forget a connection when the wire requests a disconnect.
-""".
--callback on_disconnect(Endpoint :: pid(), Connection :: wire:connection()) ->
-    Reply :: term().
-
--doc """
-An asynchronous callback to handle a message transmitted over a wire.
-""".
--callback on_receive(Endpoint :: pid(), Connection :: wire:connection(), Msg :: binary()) -> ok.
+-type endpoint() :: pid().
+-type connect_error() :: wire_connect_failed | no_available_ports.
+-type disconnect_error() :: wire_disconnect_failed | wire_not_connected.
 
 %% Endpoints started with start_link/2 get a receive span around handle_frame/3.
 -callback init(term()) -> {ok, term()}.
@@ -71,8 +43,21 @@ An asynchronous callback to handle a message transmitted over a wire.
 }.
 -type state() :: #state{}.
 
+-spec start_link(module(), term()) -> gen_server:start_ret().
 start_link(Module, Args) ->
     gen_server:start_link(?MODULE, {Module, Args}, []).
+
+-spec notify_connect(endpoint(), wire:connection()) -> ok | {error, connect_error()}.
+notify_connect(Endpoint, Connection) ->
+    gen_server:call(Endpoint, {connect, Connection}, 5000).
+
+-spec notify_disconnect(endpoint(), wire:connection()) -> ok | {error, disconnect_error()}.
+notify_disconnect(Endpoint, Connection) ->
+    gen_server:call(Endpoint, {disconnect, Connection}, 5000).
+
+-spec deliver(endpoint(), wire:connection(), binary()) -> ok.
+deliver(Endpoint, Connection, Frame) ->
+    gen_server:cast(Endpoint, {on_receive, Connection, hauntstack_trace:stamp(Frame)}).
 
 -spec init({module(), term()}) -> {ok, state()}.
 init({Module, Args}) ->
@@ -110,12 +95,3 @@ handle_cast({on_receive, Wire, Frame}, #state{module = Module, data = State} = S
     {noreply, Server#state{data = Next}};
 handle_cast(_, State) ->
     {noreply, State}.
-
-notify_connect({Module, Endpoint}, Wire) ->
-    Module:on_connect(Endpoint, Wire).
-
-notify_disconnect({Module, Endpoint}, Wire) ->
-    Module:on_disconnect(Endpoint, Wire).
-
-deliver({Module, Endpoint}, Wire, Msg) ->
-    Module:on_receive(Endpoint, Wire, hauntstack_trace:stamp(Msg)).

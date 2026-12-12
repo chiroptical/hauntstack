@@ -55,7 +55,7 @@ stale_connection(_Config) ->
 connect_disconnect(_Config) ->
     {ok, WirePid} = wire:create(),
     {ok, NicPid} = network_interface_card:create(<<1:32>>),
-    {ok, Connection} = network_interface_card:connect(NicPid, WirePid),
+    {ok, Connection} = wire:connect(NicPid, WirePid),
     ok = wire:disconnect(Connection),
     ?assertEqual({error, wire_not_connected}, wire:disconnect(Connection)).
 

@@ -11,6 +11,7 @@
 %% public exports
 -export([
     create/1,
+    connect/2,
     send/2,
     get_mac/1,
     get_ip_address/1,
@@ -18,15 +19,6 @@
     get_buffer/1
 ]).
 
-%% network_endpoint exports
--export([
-    connect/2,
-    on_connect/2,
-    on_disconnect/2,
-    on_receive/3
-]).
-
-%% gen_server exports
 -export([
     start_link/2,
     handle_frame/3,
@@ -39,21 +31,14 @@ create(<<_:32>> = Ip) ->
     Mac = crypto:strong_rand_bytes(6),
     supervisor:start_child(network_interface_card_sup, [Mac, Ip]).
 
+-spec connect(pid(), pid()) ->
+    {ok, wire:connection()} | {error, wire_fully_connected | unable_to_connect_wire}.
 connect(Endpoint, Wire) ->
-    wire:connect({?MODULE, Endpoint}, Wire).
+    wire:connect(Endpoint, Wire).
 
 -spec send(pid(), binary()) -> ok | {error, wire_not_connected}.
 send(Endpoint, Frame) ->
     gen_server:call(Endpoint, {send, Frame, otel_ctx:get_current()}, 5000).
-
-on_connect(Endpoint, Wire) ->
-    gen_server:call(Endpoint, {connect, Wire}, 5000).
-
-on_disconnect(Endpoint, Wire) ->
-    gen_server:call(Endpoint, {disconnect, Wire}, 5000).
-
-on_receive(Endpoint, Wire, Msg) ->
-    gen_server:cast(Endpoint, {on_receive, Wire, Msg}).
 
 -doc """
 This is useful in tests when encoding ethernet frames

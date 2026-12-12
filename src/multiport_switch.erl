@@ -8,14 +8,8 @@
 -import_record(ethernet, [frame]).
 
 -export([
-    create/1
-]).
-
--export([
-    connect/2,
-    on_connect/2,
-    on_disconnect/2,
-    on_receive/3
+    create/1,
+    connect/2
 ]).
 
 -export([
@@ -31,17 +25,10 @@ create(Ports) ->
     Mac = crypto:strong_rand_bytes(6),
     supervisor:start_child(multiport_switch_sup, [Mac, Ports]).
 
+-spec connect(pid(), pid()) ->
+    {ok, wire:connection()} | {error, wire_fully_connected | unable_to_connect_wire}.
 connect(Endpoint, Wire) ->
-    wire:connect({?MODULE, Endpoint}, Wire).
-
-on_connect(Endpoint, Wire) ->
-    gen_server:call(Endpoint, {connect, Wire}, 5000).
-
-on_disconnect(Endpoint, Wire) ->
-    gen_server:call(Endpoint, {disconnect, Wire}, 5000).
-
-on_receive(Endpoint, Wire, Msg) ->
-    gen_server:cast(Endpoint, {on_receive, Wire, Msg}).
+    wire:connect(Endpoint, Wire).
 
 -spec start_link(Mac :: ethernet:mac(), Ports :: pos_integer()) -> gen_server:start_ret().
 start_link(Mac, Ports) ->
