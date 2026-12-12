@@ -135,6 +135,23 @@ evolves.
   unexpected requests to crash. There's little value in testing that Erlang
   raises `function_clause` when no clause matches.
 
+**Don't**
+
+```erlang
+{ok, DestMac} = network_interface_card:get_mac(NicTwoPid),
+```
+
+In the broadcast test, this address causes a CAM miss. The same NICs see
+both frames, so checking recipients alone missed the duplicate coverage.
+Keep the unlearned address in the learning test and use the Ethernet
+broadcast address in the broadcast test.
+
+**Do**
+
+```erlang
+DestMac = <<16#FFFFFFFFFFFF:48>>,
+```
+
 # Testing asynchronous systems
 
 - **Arbitrary sleeps** - Waiting a fixed amount of time makes tests sensitive
