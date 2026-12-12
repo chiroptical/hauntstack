@@ -33,10 +33,10 @@ init({}) ->
             id => wire_supervisor,
             start => {wire_sup, start_link, []}
         },
-        %% network_interface_card:create(Ip) allows you to generate a NIC
+        %% host:create(Ip) creates a host
         #{
-            id => network_interface_card_supervisor,
-            start => {network_interface_card_sup, start_link, []}
+            id => host_supervisor,
+            start => {host_sup, start_link, []}
         },
         %% multiport_switch:create() allows you to generate a switch
         #{

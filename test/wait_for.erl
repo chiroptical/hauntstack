@@ -2,13 +2,13 @@
 
 -export([dispatch/1, delivery/1, forwarding/3]).
 
--doc "Wait for the sending NIC to process earlier commands before synchronizing with the wire.".
+-doc "Wait for the sending host to process earlier commands before synchronizing with the wire.".
 -spec dispatch(pid()) -> ok.
-dispatch(Nic) ->
-    _ = sys:get_state(Nic),
+dispatch(Host) ->
+    _ = sys:get_state(Host),
     ok.
 
--doc "Wait for the local wire to dispatch earlier frames before reading the receiving NIC.".
+-doc "Wait for the local wire to dispatch earlier frames before reading the receiving host.".
 -spec delivery(pid()) -> ok.
 delivery(Wire) ->
     _ = sys:get_state(Wire),

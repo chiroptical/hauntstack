@@ -1,5 +1,5 @@
--module(network_interface_card_sup).
--moduledoc "Supervise network interface cards.".
+-module(host_sup).
+-moduledoc "Supervise hosts.".
 
 -behavior(supervisor).
 
@@ -14,9 +14,9 @@ start_link() ->
 init({}) ->
     {ok,
         {{simple_one_for_one, 3, 30}, [
-            {network_interface_card,
+            {host,
                 {
-                    network_interface_card, start_link, []
+                    host, start_link, []
                 },
                 temporary, 2000, worker, []}
         ]}}.
