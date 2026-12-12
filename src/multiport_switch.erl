@@ -22,6 +22,7 @@
     start_link/2,
     handle_frame/3,
     handle_call/3,
+    handle_link_down/2,
     init/1
 ]).
 
@@ -48,10 +49,12 @@ start_link(Mac, Ports) ->
 
 -nominal switch_port() :: pos_integer().
 
+-type up_links() :: #{wire:connection() => switch_port()}.
+
 -record #state{
     mac :: ethernet:mac(),
     down_links :: sets:set(switch_port()),
-    up_links :: #{wire:connection() => switch_port()},
+    up_links :: up_links(),
     content_addressable_memory :: #{ethernet:mac() => switch_port()}
 }.
 
@@ -67,7 +70,7 @@ init({Mac, Ports}) ->
         content_addressable_memory = #{}
     }}.
 
--spec get_broadcast_wires(wire:connection(), #{wire:connection() => switch_port()}) ->
+-spec get_broadcast_wires(wire:connection(), up_links()) ->
     list({wire:connection(), switch_port()}).
 get_broadcast_wires(Wire, UpLinks) ->
     maps:fold(
@@ -81,7 +84,7 @@ get_broadcast_wires(Wire, UpLinks) ->
         UpLinks
     ).
 
--spec get_port_wire(#{wire:connection() => switch_port()}, switch_port()) ->
+-spec get_port_wire(up_links(), switch_port()) ->
     none | {ok, wire:connection()}.
 get_port_wire(UpLinks, Port) ->
     Iter = maps:iterator(UpLinks),
@@ -144,13 +147,13 @@ lookup(<<16#FFFFFFFFFFFF:48>>, _Cam) ->
     broadcast;
 lookup(Mac, Cam) ->
     Destination = hauntstack_trace:mac(Mac),
-    case maps:find(Mac, Cam) of
-        {ok, Port} ->
+    case Cam of
+        #{Mac := Port} ->
             hauntstack_trace:event(switch_cam_hit, #{
                 destination_mac => Destination, egress_port => Port
             }),
             Port;
-        error ->
+        #{} ->
             hauntstack_trace:event(switch_cam_miss, #{
                 destination_mac => Destination
             }),
@@ -181,27 +184,34 @@ forward(KnownPort, IngressPort, _Wire, UpLinks, Msg) ->
             send_on_port(~"switch.unicast", KnownPort, KnownWire, Msg)
     end.
 
--doc """
-""".
-handle_call({connect, Wire}, _From, #state{down_links = DownLinks, up_links = UpLinks} = State) ->
+handle_call(
+    {connect, Connection}, _From, #state{down_links = DownLinks, up_links = UpLinks} = State
+) ->
     case sets:to_list(DownLinks) of
         [] ->
             {reply, {error, no_available_ports}, State};
         [PortNumber | RemainingPorts] ->
             {reply, ok, State#state{
-                down_links = sets:from_list(RemainingPorts), up_links = UpLinks#{Wire => PortNumber}
+                down_links = sets:from_list(RemainingPorts),
+                up_links = UpLinks#{Connection => PortNumber}
             }}
     end;
-handle_call({disconnect, Wire}, _From, #state{up_links = UpLinks} = State) ->
+handle_call({disconnect, Connection}, _From, #state{up_links = UpLinks} = State) ->
     case UpLinks of
-        #{Wire := PortNumber} ->
-            Cam = State#state.content_addressable_memory,
-            NextCam = maps:filter(fun(_, Port) -> Port =/= PortNumber end, Cam),
-            {reply, ok, State#state{
-                content_addressable_memory = NextCam,
-                up_links = maps:remove(Wire, UpLinks),
-                down_links = sets:add_element(PortNumber, State#state.down_links)
-            }};
+        #{Connection := Number} ->
+            {reply, ok, link_down(Connection, Number, State)};
         #{} ->
             {reply, {error, wire_not_connected}, State}
     end.
+
+handle_link_down(Connection, #state{up_links = UpLinks} = State) ->
+    #{Connection := Number} = UpLinks,
+    {noreply, link_down(Connection, Number, State)}.
+
+link_down(Connection, Number, State) ->
+    Cam = State#state.content_addressable_memory,
+    State#state{
+        content_addressable_memory = maps:filter(fun(_, Port) -> Port =/= Number end, Cam),
+        up_links = maps:remove(Connection, State#state.up_links),
+        down_links = sets:add_element(Number, State#state.down_links)
+    }.

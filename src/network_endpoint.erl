@@ -29,7 +29,7 @@ to another wire.
 
 -behavior(gen_server).
 
--export([start_link/2, init/1, handle_call/3, handle_cast/2]).
+-export([start_link/2, init/1, handle_call/3, handle_cast/2, handle_info/2]).
 -export([notify_connect/2, notify_disconnect/2, deliver/3]).
 
 -doc """
@@ -61,7 +61,14 @@ An asynchronous callback to handle a message transmitted over a wire.
 -callback handle_frame(wire:connection(), binary(), State :: term()) -> {noreply, term()}.
 -callback handle_call(term(), gen_server:from(), State :: term()) -> {reply, term(), term()}.
 
--record #state{module :: module(), data :: term()}.
+-doc "Release the attachment when its wire exits.".
+-callback handle_link_down(wire:connection(), State :: term()) -> {noreply, term()}.
+
+-record #state{
+    module :: module(),
+    data :: term(),
+    monitors = #{} :: #{wire:connection() => reference()}
+}.
 -type state() :: #state{}.
 
 start_link(Module, Args) ->
@@ -74,7 +81,25 @@ init({Module, Args}) ->
 
 handle_call(Request, From, #state{module = Module, data = State} = Server) ->
     {reply, Reply, Next} = Module:handle_call(Request, From, State),
-    {reply, Reply, Server#state{data = Next}}.
+    Monitors = update_monitors(Request, Reply, Server#state.monitors),
+    {reply, Reply, Server#state{data = Next, monitors = Monitors}}.
+
+update_monitors({connect, Connection}, ok, Monitors) ->
+    Monitors#{Connection => wire:monitor(Connection)};
+update_monitors({disconnect, Connection}, ok, Monitors) ->
+    {Monitor, Remaining} = maps:take(Connection, Monitors),
+    erlang:demonitor(Monitor, [flush]),
+    Remaining;
+update_monitors(_, _, Monitors) ->
+    Monitors.
+
+handle_info(
+    {{'DOWN', Connection}, Monitor, process, _, _},
+    #state{module = Module, data = State, monitors = Monitors} = Server
+) ->
+    {Monitor, Remaining} = maps:take(Connection, Monitors),
+    {noreply, Next} = Module:handle_link_down(Connection, State),
+    {noreply, Server#state{data = Next, monitors = Remaining}}.
 
 handle_cast({on_receive, Wire, Frame}, #state{module = Module, data = State} = Server) ->
     Name = <<(atom_to_binary(Module))/binary, ".receive">>,
