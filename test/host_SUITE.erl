@@ -1,11 +1,16 @@
 -module(host_SUITE).
 
--import_record(ethernet, [frame]).
--import_record(ipv4, [ipv4_datagram]).
+-import_record(ipv4, [ipv4_header]).
 
 -include_lib("eunit/include/eunit.hrl").
 
--export([frame_delivery/1, echo_exchange/1, pending_order/1, disconnect_discards_pending/1]).
+-export([
+    frame_delivery/1,
+    echo_exchange/1,
+    oversized_echo/1,
+    pending_order/1,
+    disconnect_discards_pending/1
+]).
 
 -export([
     all/0,
@@ -14,7 +19,7 @@
 ]).
 
 all() ->
-    [frame_delivery, echo_exchange, pending_order, disconnect_discards_pending].
+    [frame_delivery, echo_exchange, oversized_echo, pending_order, disconnect_discards_pending].
 
 frame_delivery(_Config) ->
     {ok, WirePid} = wire:create(),
@@ -24,7 +29,7 @@ frame_delivery(_Config) ->
     {ok, _} = host:connect(HostTwoPid, WirePid),
     {ok, MacOne} = host:get_mac(HostOnePid),
     {ok, MacTwo} = host:get_mac(HostTwoPid),
-    {ok, Frame} = ethernet:encode(MacOne, MacTwo, binary:copy(~"a", 46), ethernet:options(ipv4)),
+    Frame = test_frame:echo_reply(MacOne, MacTwo),
     ok = host:send(HostOnePid, Frame),
     ok = wait_for:dispatch(HostOnePid),
     ok = wait_for:delivery(WirePid),
@@ -47,7 +52,7 @@ echo_exchange(_Config) ->
     ok = exchange(A, Wire, B),
     ok = exchange(A, Wire, B),
     {ok, [Request, Arp]} = host:get_buffer(B),
-    {ok, _} = address_resolution:decode_frame(Arp),
+    {ok, _} = test_frame:decode_arp(Arp),
     ?assertEqual(First, echo(Request, Source, Target)),
     {ok, [Reply, _]} = host:get_buffer(A),
     ?assertEqual(icmp:reply(First), echo(Reply, Target, Source)),
@@ -60,6 +65,33 @@ echo_exchange(_Config) ->
     ?assertEqual(Second, echo(Next, Source, Target)),
     {ok, [NextReply, Reply, _]} = host:get_buffer(A),
     ?assertEqual(icmp:reply(Second), echo(NextReply, Target, Source)).
+
+oversized_echo(_Config) ->
+    Source = <<1:32>>,
+    Target = <<2:32>>,
+    {ok, Wire} = wire:create(),
+    {ok, A} = host:create(Source),
+    {ok, B} = host:create(Target),
+    {ok, _} = host:connect(A, Wire),
+    {ok, _} = host:connect(B, Wire),
+    {ok, Large} = icmp:request(42, 1, <<0:1473/unit:8>>),
+    ok = host:send_echo_request(A, Target, Large),
+    ok = exchange(A, Wire, B),
+    ?assertEqual({ok, []}, host:get_buffer(B)),
+    ?assertEqual(error, host:lookup_arp(A, Target)),
+
+    % A request at the MTU should resolve the address and be the only echo sent.
+    {ok, Max} = icmp:request(42, 2, <<0:1472/unit:8>>),
+    ok = host:send_echo_request(A, Target, Max),
+    ok = exchange(A, Wire, B),
+    ok = exchange(A, Wire, B),
+    {ok, [Request, Arp]} = host:get_buffer(B),
+    ?assertMatch({ok, _}, test_frame:decode_arp(Arp)),
+    ?assertEqual(Max, echo(Request, Source, Target)),
+
+    ok = host:send_echo_request(A, Target, Large),
+    ok = exchange(A, Wire, B),
+    ?assertEqual({ok, [Request, Arp]}, host:get_buffer(B)).
 
 pending_order(_Config) ->
     Source = <<1:32>>,
@@ -103,7 +135,7 @@ disconnect_discards_pending(_Config) ->
     ?assertEqual(host:get_mac(B), host:lookup_arp(A, Target)),
     ok = wait_for:delivery(Wire),
     {ok, [Arp]} = host:get_buffer(B),
-    ?assertMatch({ok, _}, address_resolution:decode_frame(Arp)).
+    ?assertMatch({ok, _}, test_frame:decode_arp(Arp)).
 
 exchange(A, Wire, B) ->
     ok = wait_for:dispatch(A),
@@ -113,11 +145,12 @@ exchange(A, Wire, B) ->
     wait_for:dispatch(A).
 
 echo(Frame, Source, Target) ->
-    {ok, #frame{payload = Packet}} = ethernet:decode(Frame, ipv4),
-    {ok, #ipv4_datagram{
-        src_address = Source, dest_address = Target, protocol = icmp, payload = Message
-    }} =
-        ipv4:decode(Packet),
+    {ok, Ethernet} = ethernet:decode(Frame, ipv4),
+    #ethernet:unpacked{payload = Packet} = ethernet:unpack(Ethernet),
+    {ok, Datagram} = ipv4:decode(Packet),
+    #ipv4:unpacked{
+        header = #ipv4_header{src_address = Source, dest_address = Target}, payload = Message
+    } = ipv4:unpack(Datagram),
     {ok, Echo} = icmp:decode(Message),
     Echo.
 

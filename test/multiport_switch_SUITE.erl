@@ -62,7 +62,7 @@ connect_host(Switch, Ip) ->
     {Host, Wire, Mac, Connection}.
 
 send_frame(Host, Src, Dest) ->
-    {ok, Frame} = ethernet:encode(Src, Dest, <<0:368>>, ethernet:options(ipv4)),
+    Frame = test_frame:echo_reply(Src, Dest),
     ok = host:send(Host, Frame),
     wait_for:dispatch(Host).
 
@@ -108,9 +108,7 @@ broadcast(_Config) ->
     % Transmission
     {ok, SrcMac} = host:get_mac(HostOnePid),
     DestMac = <<16#FFFFFFFFFFFF:48>>,
-    {ok, Msg} = ethernet:encode(
-        SrcMac, DestMac, crypto:strong_rand_bytes(46), ethernet:options(ipv4)
-    ),
+    Msg = test_frame:echo_reply(SrcMac, DestMac),
     ok = host:send(HostOnePid, Msg),
     ok = wait_for:dispatch(HostOnePid),
 
@@ -153,12 +151,8 @@ learning(_Config) ->
     % Transmission
     {ok, SrcMac} = host:get_mac(HostOnePid),
     {ok, DestMac} = host:get_mac(HostTwoPid),
-    {ok, MsgOne} = ethernet:encode(
-        SrcMac, DestMac, crypto:strong_rand_bytes(46), ethernet:options(ipv4)
-    ),
-    {ok, MsgTwo} = ethernet:encode(
-        DestMac, SrcMac, crypto:strong_rand_bytes(46), ethernet:options(ipv4)
-    ),
+    MsgOne = test_frame:echo_reply(SrcMac, DestMac),
+    MsgTwo = test_frame:echo_reply(DestMac, SrcMac),
 
     % Learn the source and flood the unknown unicast to both other ports.
     ok = host:send(HostOnePid, MsgOne),

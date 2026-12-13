@@ -1,69 +1,48 @@
 -module(address_resolution_tests).
 
--import_record(address_resolution, [arp_packet]).
+-import_record(address_resolution, [arp_addresses]).
 
 -include_lib("eunit/include/eunit.hrl").
 
-roundtrip_test() ->
-    SrcNicMac = <<2, 0, 0, 0, 0, 1>>,
-    SrcIpAddr = <<192, 0, 2, 1>>,
-    DestNicMac = <<2, 0, 0, 0, 0, 2>>,
-    DestIpAddr = <<192, 0, 2, 2>>,
-    {ok, Encoded} = address_resolution:encode(
-        SrcNicMac, SrcIpAddr, DestNicMac, DestIpAddr, request
+probe_and_announcement_test() ->
+    Mac = <<1:48>>,
+    Ip = <<2:32>>,
+    {ok, Probe} = address_resolution:probe(Mac, Ip),
+    ?assertMatch(
+        #address_resolution:unpacked{
+            operation = request, addresses = #arp_addresses{sender_ip = <<0:32>>, target_ip = Ip}
+        },
+        address_resolution:unpack(Probe)
     ),
-    Result = address_resolution:decode(Encoded),
+    {ok, Announcement} = address_resolution:announce(Mac, Ip),
+    ?assertMatch(
+        #address_resolution:unpacked{
+            operation = request, addresses = #arp_addresses{sender_ip = Ip, target_ip = Ip}
+        },
+        address_resolution:unpack(Announcement)
+    ),
     ?assertEqual(
-        Result,
-        {ok, #arp_packet{
-            operation = request,
-            sender_mac = SrcNicMac,
-            sender_ip = SrcIpAddr,
-            target_mac = DestNicMac,
-            target_ip = DestIpAddr
-        }}
+        {ok, Announcement}, address_resolution:decode(address_resolution:encode(Announcement))
     ).
 
-request_frame_roundtrip_test() ->
-    SenderMac = <<2, 0, 0, 0, 0, 1>>,
-    SenderIp = <<192, 0, 2, 1>>,
-    TargetIp = <<192, 0, 2, 2>>,
-    {ok, Frame} = address_resolution:request_frame(SenderMac, SenderIp, TargetIp),
-    Result = address_resolution:decode_frame(Frame),
-    ?assertEqual(
-        {ok, #arp_packet{
-            operation = request,
-            sender_mac = SenderMac,
-            sender_ip = SenderIp,
-            target_mac = <<0:48>>,
-            target_ip = TargetIp
-        }},
-        Result
-    ).
-
-reply_frame_roundtrip_test() ->
-    SenderMac = <<2, 0, 0, 0, 0, 2>>,
-    SenderIp = <<192, 0, 2, 2>>,
-    TargetMac = <<2, 0, 0, 0, 0, 1>>,
-    TargetIp = <<192, 0, 2, 1>>,
-    {ok, Frame} = address_resolution:reply_frame(SenderMac, SenderIp, TargetMac, TargetIp),
-    Result = address_resolution:decode_frame(Frame),
-    ?assertEqual(
-        {ok, #arp_packet{
-            operation = reply,
-            sender_mac = SenderMac,
-            sender_ip = SenderIp,
-            target_mac = TargetMac,
-            target_ip = TargetIp
-        }},
-        Result
-    ).
+invalid_construction_test() ->
+    Error = {error, invalid_arp_message},
+    ?assertEqual(Error, address_resolution:request(<<>>, <<1:32>>, <<2:32>>)),
+    ?assertEqual(Error, address_resolution:request(<<1:48>>, <<>>, <<2:32>>)),
+    ?assertEqual(Error, address_resolution:request(<<1:48>>, <<1:32>>, <<>>)),
+    {ok, Request} = address_resolution:request(<<1:48>>, <<1:32>>, <<2:32>>),
+    ?assertEqual(Error, address_resolution:reply(Request, <<>>)),
+    {ok, Reply} = address_resolution:reply(Request, <<2:48>>),
+    ?assertEqual(Error, address_resolution:reply(Reply, <<1:48>>)).
 
 broadcast_request_frame_layout_test() ->
     SenderMac = <<2, 0, 0, 0, 0, 1>>,
     SenderIp = <<192, 0, 2, 1>>,
     TargetIp = <<192, 0, 2, 2>>,
-    {ok, Frame} = address_resolution:request_frame(SenderMac, SenderIp, TargetIp),
+    {ok, Request} = address_resolution:request(SenderMac, SenderIp, TargetIp),
+    Ethernet = ethernet:arp(Request),
+    Frame = ethernet:encode(Ethernet),
+    ?assertEqual({ok, Request}, test_frame:decode_arp(Frame)),
     ?assertMatch(
         <<0, SenderMac:6/binary, 16#FFFFFFFFFFFF:48, 16#0806:16, _:32, 1:16, 16#0800:16, 6, 4, 1:16,
             SenderMac:6/binary, SenderIp:4/binary, 0:48, TargetIp:4/binary, 0:144>>,
@@ -75,22 +54,16 @@ unicast_reply_frame_layout_test() ->
     TargetMac = <<2, 0, 0, 0, 0, 1>>,
     SenderIp = <<192, 0, 2, 2>>,
     TargetIp = <<192, 0, 2, 1>>,
-    {ok, Frame} = address_resolution:reply_frame(SenderMac, SenderIp, TargetMac, TargetIp),
+    {ok, Request} = address_resolution:request(TargetMac, TargetIp, SenderIp),
+    {ok, Reply} = address_resolution:reply(Request, SenderMac),
+    Ethernet = ethernet:arp(Reply),
+    Frame = ethernet:encode(Ethernet),
+    ?assertEqual({ok, Reply}, test_frame:decode_arp(Frame)),
     ?assertMatch(
         <<0, SenderMac:6/binary, TargetMac:6/binary, 16#0806:16, _:32, 1:16, 16#0800:16, 6, 4, 2:16,
             SenderMac:6/binary, SenderIp:4/binary, TargetMac:6/binary, TargetIp:4/binary, 0:144>>,
         Frame
     ).
-
-reject_ipv4_ether_type_test() ->
-    {ok, Packet} = address_resolution:probe(<<1:48>>, <<192, 0, 2, 1>>),
-    {ok, Frame} = ethernet:encode(
-        <<1:48>>,
-        <<16#FFFFFFFFFFFF:48>>,
-        Packet,
-        ethernet:options(ipv4)
-    ),
-    ?assertEqual({error, unexpected_ether_type}, address_resolution:decode_frame(Frame)).
 
 empty_packet_test() ->
     ?assertEqual({error, invalid_arp_message}, address_resolution:decode(<<>>)).

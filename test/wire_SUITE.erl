@@ -39,7 +39,7 @@ stale_connection(_Config) ->
     {ok, _} = host:connect(B, Wire),
     {ok, Src} = host:get_mac(A),
     {ok, Dest} = host:get_mac(B),
-    {ok, Frame} = ethernet:encode(Src, Dest, <<0:368>>, ethernet:options(ipv4)),
+    Frame = test_frame:echo_reply(Src, Dest),
     ok = wire:disconnect(Old),
     ok = host:send(A, Frame),
     ok = wait_for:dispatch(A),

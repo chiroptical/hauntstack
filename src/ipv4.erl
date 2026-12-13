@@ -1,33 +1,59 @@
 -module(ipv4).
 -moduledoc "Encode and decode IPv4 packets and compute header checksums.".
 
--export([
-    encode/3,
-    decode/1
-]).
-
--type encode_error() :: exceeds_maximum_length.
-
+-export([icmp/3, icmp/4, encode/1, decode/1, unpack/1]).
 -export_type([
-    encode_error/0,
-    decode_error/0,
-    decode_result/0,
-    address/0
+    unpacked/0, address/0, datagram/0, construction_error/0, decode_error/0
 ]).
 
+-type construction_error() :: invalid_address | exceeds_maximum_length | too_large_payload.
 -type address() :: <<_:32>>.
 
--record #ipv4_datagram{
+-record #ipv4_header{
     src_address :: address(),
     dest_address :: address(),
-    protocol :: icmp,
+    total_length :: 20..65535,
+    protocol :: icmp
+}.
+-record #unpacked{header :: #ipv4_header{}, payload :: binary()}.
+-export_record([ipv4_header, unpacked]).
+-type unpacked() :: #?MODULE:unpacked{}.
+
+-record #ipv4_datagram{
+    header :: #ipv4_header{},
     payload :: binary()
 }.
 
--export_record([ipv4_datagram]).
+-opaque datagram() :: #ipv4_datagram{}.
 
--spec encode(SrcAddress :: address(), DestAddress :: address(), Payload :: binary()) ->
-    {ok, binary()} | {error, encode_error()}.
+-spec unpack(datagram()) -> unpacked().
+unpack(#ipv4_datagram{header = Header, payload = Payload}) ->
+    #unpacked{header = Header, payload = Payload}.
+
+-spec icmp(binary(), binary(), icmp:echo()) -> {ok, datagram()} | {error, construction_error()}.
+icmp(Src, Dest, Echo) ->
+    icmp(Src, Dest, Echo, 65535).
+
+-spec icmp(binary(), binary(), icmp:echo(), pos_integer()) ->
+    {ok, datagram()} | {error, construction_error()}.
+icmp(<<_:32>> = Src, <<_:32>> = Dest, Echo, Mtu) when is_integer(Mtu), Mtu > 0 ->
+    #icmp:unpacked{data = Data} = icmp:unpack(Echo),
+    % Fixed IPv4 and ICMP echo headers, followed by the echo data.
+    case 20 + 8 + byte_size(Data) of
+        Length when Length > 65535 ->
+            {error, exceeds_maximum_length};
+        Length when Length > Mtu ->
+            {error, too_large_payload};
+        TotalLength ->
+            Header = #ipv4_header{
+                src_address = Src, dest_address = Dest, protocol = icmp, total_length = TotalLength
+            },
+            {ok, #ipv4_datagram{header = Header, payload = icmp:encode(Echo)}}
+    end;
+icmp(_, _, _, Mtu) when is_integer(Mtu), Mtu > 0 ->
+    {error, invalid_address}.
+
+-spec encode(datagram()) -> binary().
 -doc """
 https://en.wikipedia.org/wiki/IPv4
 - maximum IP length of 65,535 bytes
@@ -35,15 +61,17 @@ https://en.wikipedia.org/wiki/IPv4
 # TODO
 
 - Do we want to allow the Options field? https://en.wikipedia.org/wiki/IPv4#Options
-  Requires change to guard `> 65515` (65535 - 20 = 65515), compute proper
-  InternetHeaderLength
+  Account for options in both the total length and the header length.
 - TimeToLive hardcoded to 10 probably doesn't make sense
 - Protocol is hardcoded to ICMP
 """.
-encode(_, _, Payload) when byte_size(Payload) > 65515 ->
-    % TODO: If we allow options, `> 65515` is no longer correct
-    {error, exceeds_maximum_length};
-encode(SrcAddress, DestAddress, Payload) ->
+encode(#ipv4_datagram{header = Fields, payload = Payload}) ->
+    #ipv4_header{
+        src_address = SrcAddress,
+        dest_address = DestAddress,
+        protocol = icmp,
+        total_length = TotalLength
+    } = Fields,
     % 4 bits, always set to 4
     Version = 4,
     % 4 bits, minimum size is 5, maximum size is 15
@@ -77,9 +105,6 @@ encode(SrcAddress, DestAddress, Payload) ->
     % 0-320 bits, padded to multiples of 32 bits
     % Options = 0,
 
-    % 16 bits
-    TotalLength = InternetHeaderLength * 4 + byte_size(Payload),
-
     % First 80 bits of the header
     Header =
         <<Version:4, InternetHeaderLength:4, DifferentiatedServicesCodePoint:6,
@@ -93,16 +118,12 @@ encode(SrcAddress, DestAddress, Payload) ->
     % 16 bits, 16-bit ones' complement of the ones' complement sum of all 16-bit words in the header
     Checksum = internet_checksum:compute(HeaderWithoutChecksum),
 
-    Packet =
-        <<Header/binary, Checksum:2/binary, SrcAddress/binary, DestAddress/binary, Payload/binary>>,
-    {ok, Packet}.
+    <<Header/binary, Checksum:2/binary, SrcAddress/binary, DestAddress/binary, Payload/binary>>.
 
 -type decode_error() ::
-    invalid_ipv4_message | invalid_ipv4_checksum | unsupported_header_length.
+    invalid_ipv4_message | invalid_ipv4_checksum | unsupported_header_length | unsupported_protocol.
 
--type decode_result() :: {ok, #ipv4_datagram{}} | {error, decode_error()}.
-
--spec decode(In :: binary()) -> decode_result().
+-spec decode(In :: binary()) -> {ok, datagram()} | {error, decode_error()}.
 decode(
     <<4:4, 5:4, Service:8, TotalLength:16, Fields:40, Protocol:8, Checksum:2/binary,
         SrcAddress:4/binary, DestAddress:4/binary, Payload:(TotalLength - 20)/binary,
@@ -113,14 +134,16 @@ decode(
             DestAddress/binary>>,
     ComputedChecksum = internet_checksum:compute(HeaderWithoutChecksum),
     case ComputedChecksum of
-        Checksum ->
-            1 = Protocol,
-            {ok, #ipv4_datagram{
+        Checksum when Protocol =:= 1 ->
+            Header = #ipv4_header{
                 src_address = SrcAddress,
                 dest_address = DestAddress,
                 protocol = icmp,
-                payload = Payload
-            }};
+                total_length = TotalLength
+            },
+            {ok, #ipv4_datagram{header = Header, payload = Payload}};
+        Checksum ->
+            {error, unsupported_protocol};
         _ ->
             {error, invalid_ipv4_checksum}
     end;
