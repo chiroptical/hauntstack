@@ -20,6 +20,7 @@
 -record #ipv4_datagram{
     src_address :: address(),
     dest_address :: address(),
+    protocol :: icmp,
     payload :: binary()
 }.
 
@@ -96,23 +97,29 @@ encode(SrcAddress, DestAddress, Payload) ->
         <<Header/binary, Checksum:2/binary, SrcAddress/binary, DestAddress/binary, Payload/binary>>,
     {ok, Packet}.
 
--type decode_error() :: invalid_ipv4_message | invalid_ipv4_checksum | unsupported_header_length.
+-type decode_error() ::
+    invalid_ipv4_message | invalid_ipv4_checksum | unsupported_header_length.
 
 -type decode_result() :: {ok, #ipv4_datagram{}} | {error, decode_error()}.
 
 -spec decode(In :: binary()) -> decode_result().
 decode(
-    <<4:4, 5:4, Service:8, TotalLength:16, Fields:48, Checksum:2/binary, SrcAddress:4/binary,
-        DestAddress:4/binary, Payload:(TotalLength - 20)/binary, _Padding/binary>>
+    <<4:4, 5:4, Service:8, TotalLength:16, Fields:40, Protocol:8, Checksum:2/binary,
+        SrcAddress:4/binary, DestAddress:4/binary, Payload:(TotalLength - 20)/binary,
+        _Padding/binary>>
 ) ->
     HeaderWithoutChecksum =
-        <<4:4, 5:4, Service:8, TotalLength:16, Fields:48, 0:16, SrcAddress/binary,
+        <<4:4, 5:4, Service:8, TotalLength:16, Fields:40, Protocol:8, 0:16, SrcAddress/binary,
             DestAddress/binary>>,
     ComputedChecksum = internet_checksum:compute(HeaderWithoutChecksum),
     case ComputedChecksum of
         Checksum ->
+            1 = Protocol,
             {ok, #ipv4_datagram{
-                src_address = SrcAddress, dest_address = DestAddress, payload = Payload
+                src_address = SrcAddress,
+                dest_address = DestAddress,
+                protocol = icmp,
+                payload = Payload
             }};
         _ ->
             {error, invalid_ipv4_checksum}

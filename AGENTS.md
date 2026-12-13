@@ -179,9 +179,9 @@ payload(#frame{payload = Payload}) ->
 
 # DRY is not a strict rule
 
-Let abstractions emerge naturally. Don't force them just to eliminate
-duplication. Pre-emtive DRY doesn't allow callsites to diverge as a domain
-evolves.
+Only consider extracting a shared helper once the same block appears at
+least three times. Repetition alone never requires extraction. Keep the
+code inline if the call sites are likely to diverge as the domain evolves.
 
 # What deserves a test?
 
