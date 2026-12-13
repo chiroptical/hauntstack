@@ -9,17 +9,17 @@ probe_and_announcement_test() ->
     Ip = <<2:32>>,
     {ok, Probe} = address_resolution:probe(Mac, Ip),
     ?assertMatch(
-        #address_resolution:unpacked{
+        #address_resolution:view{
             operation = request, addresses = #arp_addresses{sender_ip = <<0:32>>, target_ip = Ip}
         },
-        address_resolution:unpack(Probe)
+        address_resolution:view(Probe)
     ),
     {ok, Announcement} = address_resolution:announce(Mac, Ip),
     ?assertMatch(
-        #address_resolution:unpacked{
+        #address_resolution:view{
             operation = request, addresses = #arp_addresses{sender_ip = Ip, target_ip = Ip}
         },
-        address_resolution:unpack(Announcement)
+        address_resolution:view(Announcement)
     ),
     ?assertEqual(
         {ok, Announcement}, address_resolution:decode(address_resolution:encode(Announcement))

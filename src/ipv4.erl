@@ -1,9 +1,9 @@
 -module(ipv4).
 -moduledoc "Encode and decode IPv4 packets and compute header checksums.".
 
--export([icmp/3, icmp/4, encode/1, decode/1, unpack/1]).
+-export([icmp/3, icmp/4, encode/1, decode/1, view/1]).
 -export_type([
-    unpacked/0, address/0, datagram/0, construction_error/0, decode_error/0
+    view/0, address/0, datagram/0, construction_error/0, decode_error/0
 ]).
 
 -type construction_error() :: invalid_address | exceeds_maximum_length | too_large_payload.
@@ -15,9 +15,9 @@
     total_length :: 20..65535,
     protocol :: icmp
 }.
--record #unpacked{header :: #ipv4_header{}, payload :: binary()}.
--export_record([ipv4_header, unpacked]).
--type unpacked() :: #?MODULE:unpacked{}.
+-record #view{header :: #ipv4_header{}, payload :: binary()}.
+-export_record([ipv4_header, view]).
+-type view() :: #?MODULE:view{}.
 
 -record #ipv4_datagram{
     header :: #ipv4_header{},
@@ -26,9 +26,9 @@
 
 -opaque datagram() :: #ipv4_datagram{}.
 
--spec unpack(datagram()) -> unpacked().
-unpack(#ipv4_datagram{header = Header, payload = Payload}) ->
-    #unpacked{header = Header, payload = Payload}.
+-spec view(datagram()) -> view().
+view(#ipv4_datagram{header = Header, payload = Payload}) ->
+    #view{header = Header, payload = Payload}.
 
 -spec icmp(binary(), binary(), icmp:echo()) -> {ok, datagram()} | {error, construction_error()}.
 icmp(Src, Dest, Echo) ->
@@ -37,7 +37,7 @@ icmp(Src, Dest, Echo) ->
 -spec icmp(binary(), binary(), icmp:echo(), pos_integer()) ->
     {ok, datagram()} | {error, construction_error()}.
 icmp(<<_:32>> = Src, <<_:32>> = Dest, Echo, Mtu) when is_integer(Mtu), Mtu > 0 ->
-    #icmp:unpacked{data = Data} = icmp:unpack(Echo),
+    #icmp:view{data = Data} = icmp:view(Echo),
     % Fixed IPv4 and ICMP echo headers, followed by the echo data.
     case 20 + 8 + byte_size(Data) of
         Length when Length > 65535 ->

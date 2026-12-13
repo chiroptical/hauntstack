@@ -164,9 +164,7 @@ Callers pattern match the fields they need. Do not export a getter per field
 or let a public record stand in for a parsed value.
 
 For example, [ipv4.erl](src/ipv4.erl) owns the private `#ipv4_datagram{}`.
-The target API lets a caller select just the header. For codecs still
-using `unpack/1` and `#unpacked{}`, migrate the codec and its callers
-together when that change is in scope.
+The public view lets a caller select just the header.
 
 ```erlang
 #ipv4:view{header = Header} = ipv4:view(Datagram).
@@ -210,10 +208,7 @@ asserting that a receiver got nothing, synchronize along every path that
 could deliver the frame to it. Polling an empty buffer cannot establish
 that forwarding has finished.
 
-Until [wait_for.erl](test/wait_for.erl) exposes `traffic/1`, follow the
-same order with `dispatch/1`, `delivery/1`, and `forwarding/3`.
-
-Pass one ordered list of local processes to `wait_for:traffic/1`. Start
+Pass one ordered list of local processes to [`wait_for:traffic/1`](test/wait_for.erl). Start
 with the process that received the cast. Include every relevant branch,
 even when you expect a receiver to stay empty. Repeat a process each time
 traffic passes through it.
@@ -275,13 +270,9 @@ Use `nix flake check -L` for the full native checks defined in
 ELP, and Elvis. Ensure new source and test files are included in the checked
 input. For documentation-only edits, check the references and examples.
 
-[Elvis](elvis.config) rejects direct process dictionary calls to `put/2`,
+[Elvis](elvis.config) rejects legacy record declarations in source and tests.
+It also rejects direct process dictionary calls to `put/2`,
 `get/0,1`, and `erase/0,1` in source and `timer:sleep/1` in tests.
-When changing types or contracts, run `nix develop -c make tuple-warnings`
-if the target is available in the checkout.
-Review new warnings for unnamed domain fields. This advisory check scans
-source types, opaque declarations, specs, and callbacks. It cannot infer
-the meaning of a tuple or see a tuple used only in a function body.
 
 Both implementer and reviewer should answer the applicable questions from
 the actual changes.

@@ -29,8 +29,8 @@ Topology calls report whether a connection changed. Host sends and ARP
 requests are casts. They return `ok` without waiting for the host to
 transmit or the peer to receive the frame. A disconnected host drops outgoing traffic.
 Queries such as `get_buffer/1` return a snapshot. In tests, use
-`wait_for:dispatch(A)` before `wait_for:delivery(Wire)` to synchronize with
-the outbound request before reading B's buffer.
+`wait_for:traffic([A, Wire])` to synchronize with the outbound request before
+reading B's buffer.
 
 To initiate a same-link echo exchange, pass a request to the host.
 

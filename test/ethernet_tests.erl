@@ -11,7 +11,7 @@ roundtrip_test() ->
     Encoded = ethernet:encode(Frame),
     ?assertEqual({ok, Frame}, ethernet:decode(Encoded)),
     ?assertEqual({ok, Frame}, ethernet:decode(Encoded, ipv4)),
-    #ethernet:unpacked{payload = Packet} = ethernet:unpack(Frame),
+    #ethernet:view{payload = Packet} = ethernet:view(Frame),
     ?assertEqual({ok, Datagram}, ipv4:decode(Packet)).
 
 unexpected_ether_type_test() ->
@@ -30,7 +30,7 @@ maximum_payload_test() ->
     {ok, Echo} = icmp:request(1, 2, <<0:1472/unit:8>>),
     {ok, Datagram} = ipv4:icmp(<<1:32>>, <<2:32>>, Echo),
     {ok, Ethernet} = ethernet:ipv4(<<1:48>>, <<2:48>>, Datagram),
-    #ethernet:unpacked{payload = Payload} = ethernet:unpack(Ethernet),
+    #ethernet:view{payload = Payload} = ethernet:view(Ethernet),
     ?assertEqual(1500, byte_size(Payload)),
     ?assertEqual({ok, Ethernet}, ethernet:decode(ethernet:encode(Ethernet))).
 

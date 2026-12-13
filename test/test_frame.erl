@@ -15,6 +15,6 @@ echo_reply(Src, Dest) ->
 decode_arp(Frame) ->
     maybe
         {ok, Ethernet} ?= ethernet:decode(Frame, address_resolution_protocol),
-        #ethernet:unpacked{payload = Payload} = ethernet:unpack(Ethernet),
+        #ethernet:view{payload = Payload} = ethernet:view(Ethernet),
         address_resolution:decode(Payload)
     end.
