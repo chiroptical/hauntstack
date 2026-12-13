@@ -270,7 +270,8 @@ Use `nix flake check -L` for the full native checks defined in
 ELP, and Elvis. Ensure new source and test files are included in the checked
 input. For documentation-only edits, check the references and examples.
 
-[Elvis](elvis.config) rejects direct process dictionary calls to `put/2`,
+[Elvis](elvis.config) rejects legacy record declarations in source and tests.
+It also rejects direct process dictionary calls to `put/2`,
 `get/0,1`, and `erase/0,1` in source and `timer:sleep/1` in tests.
 
 Both implementer and reviewer should answer the applicable questions from
