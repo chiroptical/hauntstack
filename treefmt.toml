@@ -74,7 +74,7 @@ command = "erlfmt"
 # Command-line arguments for the command
 options = [ "-w" ]
 # Glob pattern of files to include
-includes = [ "**.erl", "rebar.config", "src/hauntstack.app.src" ]
+includes = [ "**.erl", "rebar.config", "rebar.lock", "src/hauntstack.app.src" ]
 # Glob patterns of files to exclude
 excludes = [ "_checkouts/**.erl" ]
 # Controls the order of application when multiple formatters match the same file
