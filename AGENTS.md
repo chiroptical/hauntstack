@@ -1,287 +1,300 @@
-# Parse, don't validate
+# Working on hauntstack
 
-At module boundaries, you should parse. In this example, `#checksummed_frame{}`
-is an internal structure which outside callers can't generate.
+Treat the requirements below as acceptance criteria for changes you make.
+Apply them to the task at hand. Leave unrelated code alone.
+
+## Who does the work
+
+For changes to Erlang source or tests, the coordinating agent must delegate
+implementation and review to separate sub-agents. For questions, investigation,
+and documentation-only work, the coordinator can work directly.
+
+Use the latest available model unless the user specifies otherwise. For a
+role with a named family, use the latest available model in that family.
+Check the available models when spawning each agent. Do not pin
+version numbers in these instructions. If the requested family or delegation
+is unavailable, explain the limitation and identify any fallback used. Never
+describe a self-review as independent.
+
+### Coordinator
+
+1. Establish the requested behavior, scope, and observable acceptance criteria.
+   Record the starting state so you can distinguish existing edits from this
+   task's changes. Preserve the user's work.
+2. Spawn a **Sol implementer**. Give it the request, relevant decisions,
+   constraints, starting state, and the files it may change. Have it read the
+   repository instructions itself. Give it ownership of edits and corrections.
+3. Once the implementation is ready, spawn a **fresh, read-only Astra reviewer**.
+   Give it the original request, constraints, review baseline, and access to
+   the resulting changes. Let it form its own judgment before seeing the
+   implementer's rationale.
+4. Evaluate findings against the code and the applicable instruction. Send
+   substantiated issues back to the implementer. Explain disputed findings
+   with evidence. Resolve disagreements on their merits.
+5. Inspect the final changes and verification results. Have Astra review
+   material revisions again, especially changes to ownership, parsing,
+   message ordering, or test coverage. Report what changed, what was
+   verified, and any unresolved issues or departures from this workflow.
+
+### Implementer
+
+Before editing, read the applicable rules and the code that owns the behavior.
+Identify the invariant being established, the component that owns it, and how
+the change will be verified. Keep the change within the requested scope.
+
+After editing, inspect every changed hunk and new file against the review
+questions below. Fix violations, run the relevant checks, and give the
+coordinator the changed files, results, and remaining uncertainties.
+
+### Reviewer
+
+Independently read the instructions, the complete task diff including new
+files, and enough surrounding code to follow the behavior through callers
+and tests. Do not edit files. Look for a concrete counterexample to the
+implementation's assumptions. A passing test suite can still miss a broken
+invariant or an incorrect test setup.
+
+For each finding, give the file and line, the applicable requirement or
+requested behavior, the evidence, and the smallest correction that would
+resolve it. Separate violations from optional suggestions. A preference
+alone cannot block completion. Keep unrelated cleanup out of the review.
+
+If you find no violations, say so and identify any material gaps in what
+you could verify. There is no quota for findings.
+
+## Required
+
+These rules block completion when they apply. Personal style choices in
+this section carry the same weight as architectural requirements.
+
+### Write the happy path and let unexpected failures crash
+
+Use `maybe` for a sequence of dependent matches with expected failures.
+Use `?=` where the operation can legitimately fail and `=` where the
+contract guarantees success. Use an ordinary match for a single assumption.
+Do not add defensive branches for impossible states or catch exceptions
+just to turn programming errors into error tuples.
+
+At a codec boundary, malformed input is expected. Return `{error, Reason}`
+for invalid input covered by the codec contract. Keep reasons specific and
+bounded. Let a failed `?=` propagate when it already has the right shape.
+Use `else` to translate expected mismatches, such as a failed checksum
+comparison, into the promised error. Never leak a bare `false` or an
+unmatched binary from a decoder that promises an error tuple.
+
+A missing wire is an expected disconnect error. A misspelled `{conect, Wire}`
+is a programming error. End the last supported callback clause with a
+period and let the supervisor handle unexpected failures.
+
+### Parse at module boundaries
+
+Parse input into a representation that carries the guarantees downstream
+code needs. Keep intermediate records private when only the parser should
+construct them. Do not return `ok` from a validator and then unpack the
+original input separately. That makes it easy for a caller to skip the check.
+
+In [ethernet.erl](src/ethernet.erl), follow `decode_packet/2` into
+`parse_frame/1`. Only a frame that passes the size and checksum checks
+produces a `#checksummed_frame{}`. Decode the header from that record.
+
+### Give each component ownership of its behavior and state
+
+Before choosing an implementation, answer three questions.
+
+1. Which component owns this behavior?
+2. Which component owns the state needed to implement it?
+3. What must always be true about this component, and where is that guaranteed?
+
+- Keep device identity and state explicit in native records owned by the
+  device process. Do not hide them in the process dictionary.
+- Let callers express intent without knowing another component's internal
+  representation or how it implements an operation.
+- Keep adjacent features and speculative abstractions out of the change.
+  Implementing IPv4 does not require implementing ICMP in the same change.
+
+### Preserve the endpoint contract
+
+| Operation | OTP mechanism | Guarantee |
+| --- | --- | --- |
+| Connect or disconnect | Call | Topology changes are synchronous. |
+| Initiate or deliver traffic | Cast | Traffic is asynchronous. |
+| Query simulator state | Call | Observation leaves device state unchanged. |
+
+[network_endpoint](src/network_endpoint.erl) owns OTP messaging, monitoring,
+and tracing. Devices own networking behavior and state. Every device must
+implement all seven callbacks and handle each operation within its return type.
+
+For example, follow a disconnect from `network_endpoint:handle_call/3` to
+[multiport_switch:handle_disconnect/2](src/multiport_switch.erl). The
+endpoint manages the call and monitor. The switch manages its ports and
+content-addressable memory (CAM).
+
+### Model the networking domain with types
+
+- Use the same networking terms in modules, functions, types, and tests.
+  An ARP operation is `request | reply`. Either peer can send or receive it.
+- Use native records for private process state, internal structures, and
+  records shared across modules. Import shared records from their owner.
+  Give related fields names so callers can match only what they need.
+- Preserve widths established by parsing, such as `<<_:48>>` for a MAC
+  address. Use bounded atom unions for protocol values, metric names,
+  trace events, and metadata keys. When a value is renamed or removed,
+  its type should help identify affected callers. Do not widen a type
+  just to silence Dialyzer.
+- Make invalid states unrepresentable. When two fields constrain each
+  other, encode their relationship in the type so callers can rely on it.
 
 ```erlang
- decode_packet(Msg, ExpectedType) ->
-    maybe
-        {ok, _, Frame} ?= frame_trace:decode(Msg),
-        {ok, #checksummed_frame{header = Header, payload = Payload}} ?= parse_checksum(Frame),
-    % ...
-```
+%% Independent fields allow {connected, undefined} and {disconnected, Pid}.
+%% -type port_status() :: {connected | disconnected, pid() | undefined}.
 
-Code like,
-
-```erlang
-ok ?= validate_checksum(Frame),
-<<Header:14/binary, Checksum:32, Payload/binary>> = Frame,
-% ...
-```
-
-open us up to forgetting to validate!
-
-# State ownership
-
-- **Implicit state** - Storing device identity in the process dictionary
-  makes dependencies less visible and obscures where state lives.
-- **Unnecessary shared state** - Introducing an ETS table adds questions
-  about ownership, lifetime, and cleanup that may be avoidable with ordinary
-  Erlang data structures.
-
-# Network endpoints
-
-- **Topology is synchronous.** Use calls to connect and disconnect endpoints.
-- **Network traffic is asynchronous.** Use casts to initiate and deliver traffic.
-- **Simulator introspection is synchronous.** Queries observe device state
-  without modifying it.
-- **Process ownership.** `network_endpoint` owns OTP messaging, monitoring and
-  tracing. Devices own their networking behavior and state.
-- **Required callbacks.** Every device implements all seven callbacks and
-  decides how to handle each operation within its return type.
-
-# Domain responsibilities
-
-- **Ubiquitous language** - Use the terminology of the networking domain
-  consistently across modules, functions, types, and tests.
-- **Encapsulation** - A caller should be able to express its intent without
-  understanding how another component fulfills it.
-- **Domain boundaries** - Which component owns this behavior? Which component
-  owns the state necessary to implement it?
-- **Domain invariants** - What must always be true about this component, and
-  where is that guaranteed?
-
-**Don't**
-
-```erlang
--type operation() :: send | recv.
-```
-
-A NIC can send or receive either ARP operation. Name the operation
-encoded in the packet so both ends describe it the same way.
-
-**Do**
-
-```erlang
--type operation() :: request | reply.
-```
-
-# Model the domain with types
-
-- **Bounded vocabularies** - Use unions of atoms for metric names, trace
-  events, and metadata keys. When we rename a metric, updating its type
-  helps us find callers that still use the old name.
-
-## Do
-
-```erlang
--type mac() :: <<_:48>>.
--type ether_type() :: ipv4 | address_resolution_protocol.
+%% Only a connected port has a peer.
 -type port_status() :: disconnected | {connected, pid()}.
 ```
 
-## Don't
+See [address_resolution.erl](src/address_resolution.erl) for named ARP
+addresses and [host_SUITE.erl](test/host_SUITE.erl) for a native record import.
+
+### Separate public and private shapes
+
+When callers need to inspect an opaque value, keep its invariant-bearing
+native record private. Export `view/1` to return a public native record
+named `#view{}`.
+Callers pattern match the fields they need. Do not export a getter per field
+or let a public record stand in for a parsed value.
+
+For example, [ipv4.erl](src/ipv4.erl) owns the private `#ipv4_datagram{}`.
+The target API lets a caller select just the header. For codecs still
+using `unpack/1` and `#unpacked{}`, migrate the codec and its callers
+together when that change is in scope.
 
 ```erlang
--type mac() :: binary().
--type ether_type() :: atom().
--type port_status() :: {connected | disconnected, pid() | undefined}.
+#ipv4:view{header = Header} = ipv4:view(Datagram).
 ```
 
-## Naming ARP addresses
+Constructing that public shape does not produce an opaque datagram. Keep
+opaque values that require no inspection private.
 
-**Don't**
+### Inline by default
 
-```erlang
--spec decode(binary()) ->
-    {ok, {operation(), binary(), binary(), binary(), binary()}} | {error, decode_error()}.
-```
+Do not extract a helper just to remove duplication. If repetition prompts
+the idea, wait for at least three occurrences and still require a concrete
+reason to share the implementation. Keep a single event emission inline.
+Do not introduce forwarding functions that simply rename another call.
 
-The tuple hides which addresses belong to the sender and loses the
-widths guaranteed by the decoder. A [native record](#use-native-records)
-lets callers match only the fields they need.
+### Test distinct behavior
 
-**Do**
+Identify what regression each test would catch. Check that its inputs reach
+the intended path. In [multiport_switch_SUITE.erl](test/multiport_switch_SUITE.erl),
+compare `broadcast/1` with `learning/1`. A CAM miss and a broadcast can
+reach the same recipients. Use `<<16#FFFFFFFFFFFF:48>>` for the broadcast.
 
-```erlang
--record #arp_packet{
-    operation :: operation(),
-    sender_mac :: ethernet:mac(),
-    sender_ip :: ipv4:address(),
-    target_mac :: ethernet:mac(),
-    target_ip :: ipv4:address()
-}.
+Test the behavior hauntstack owns, including how it integrates with
+dependencies. Leave guarantees provided by Erlang, OTP, and third-party
+libraries to their own tests. An assertion should survive an implementation
+change that preserves the behavior under test.
 
--type decode_result() :: {ok, #arp_packet{}} | {error, decode_error()}.
+Avoid repeating an entire ARP exchange to test OpenTelemetry machinery,
+asserting an exact span hierarchy when only network behavior matters, or
+testing that Erlang raises `function_clause` for an unsupported request.
 
--spec decode(binary()) -> decode_result().
-```
+### Synchronize in the order traffic travels
 
-# Let it crash
+Never sleep, poll for delivery, or assume ordering across different processes.
+Establish observable preconditions such as a learned CAM entry before relying
+on them. A cast returning `ok` says nothing about downstream delivery.
 
-In Erlang, the supervisor is intended to be the place we recover from unexpected
-errors. This doesn't mean we shouldn't recover from _any_ errors.
+An empty buffer can mean the frame is still in flight. Seeing a frame at
+one receiver tells you nothing about progress on another branch. Before
+asserting that a receiver got nothing, synchronize along every path that
+could deliver the frame to it. Polling an empty buffer cannot establish
+that forwarding has finished.
 
-**Don't**
+Until [wait_for.erl](test/wait_for.erl) exposes `traffic/1`, follow the
+same order with `dispatch/1`, `delivery/1`, and `forwarding/3`.
 
-```erlang
-handle_call(_Msg, _From, State) ->
-    {reply, ok, State}.
-```
+Pass one ordered list of local processes to `wait_for:traffic/1`. Start
+with the process that received the cast. Include every relevant branch,
+even when you expect a receiver to stay empty. Repeat a process each time
+traffic passes through it.
 
-This clause answered `{conect, Wire}` with `ok` without connecting anything.
-End the last supported clause with a period. A missing connection gets
-an explicit reply and a misspelled call raises `function_clause`.
-
-**Do**
-
-```erlang
-handle_call({disconnect, Wire}, _From, #state{up_links = UpLinks} = State) ->
-    case UpLinks of
-        #{Wire := PortNumber} ->
-            Cam = State#state.content_addressable_memory,
-            NextCam = maps:filter(fun(_, Port) -> Port =/= PortNumber end, Cam),
-            {reply, ok, State#state{
-                content_addressable_memory = NextCam,
-                up_links = maps:remove(Wire, UpLinks),
-                down_links = sets:add_element(PortNumber, State#state.down_links)
-            }};
-        #{} ->
-            {reply, {error, wire_not_connected}, State}
-    end.
-```
-
-## Prefer `maybe` expressions
-
-Keep the happy path easy to read. Use `=` for assumptions that should hold
-and `?=` for failures we expect. Without an `else` clause, a failed `?=`
-returns the unmatched value from the `maybe` expression.
+A synchronous buffer read synchronizes with the receiving host, so a direct
+delivery test can stop at the wire before reading the buffer.
 
 ```erlang
-maybe
-    {ok, Mac} = network_interface_card:get_mac(Nic),
-    {ok, Frame} ?= ethernet:encode(Mac, DestMac, Payload, Options),
-    ok = network_interface_card:send(Nic, Frame)
-end
-```
-
-# Use native records
-
-Use native records for private process state and internal records as well
-as records shared across modules.
-
-```erlang
--import_record(ethernet, [frame]).
-
-payload(#frame{payload = Payload}) ->
-    Payload.
-```
-
-# DRY is not a strict rule
-
-Only consider extracting a shared helper once the same block appears at
-least three times. Repetition alone never requires extraction. Keep the
-code inline if the call sites are likely to diverge as the domain evolves.
-
-# What deserves a test?
-
-- **Duplicated coverage** - `traced_exchange/1` reran the entire ARP integration
-  test to collect spans.
-- **Testing dependencies** - The test exercised OpenTelemetry's span collection
-  and propagation machinery.
-- **Brittle assertions** - The test expected exactly 15 spans in a specific
-  hierarchy. Changing `nic.ignore` from a span to an event would have broken
-  it even though the network behavior stayed the same.
-- **Unexpected errors** - Removing a catch-all from `handle_call/3` allows
-  unexpected requests to crash. There's little value in testing that Erlang
-  raises `function_clause` when no clause matches.
-
-**Don't**
-
-```erlang
-{ok, DestMac} = network_interface_card:get_mac(NicTwoPid),
-```
-
-In the broadcast test, this address causes a CAM miss. The same NICs see
-both frames, so checking recipients alone missed the duplicate coverage.
-Keep the unlearned address in the learning test and use the Ethernet
-broadcast address in the broadcast test.
-
-**Do**
-
-```erlang
-DestMac = <<16#FFFFFFFFFFFF:48>>,
-```
-
-# Testing asynchronous systems
-
-- **Arbitrary sleeps** - Waiting a fixed amount of time makes tests sensitive
-  to machine performance and scheduler load.
-- **Assumptions about message ordering** - Messages traveling through
-  different processes can arrive in an unexpected order.
-- **Observable preconditions** - A switch forwarding test was flaky because
-  it assumed a MAC address had already been learned. The test needed to wait
-  for the CAM table entry before proceeding.
-
-**Don't**
-
-```erlang
-ok = network_interface_card:send(NicOnePid, Frame),
-{ok, OneBuffer} = network_interface_card:get_buffer(NicOnePid),
-?assertEqual([], OneBuffer),
-{ok, TwoBuffer} = network_interface_card:get_buffer(NicTwoPid),
-?assertMatch([_], TwoBuffer).
-```
-
-The cast can return before the sending NIC processes the frame. The
-receiver can then return an empty buffer.
-
-**Don't**
-
-```erlang
-ok = network_interface_card:send(NicOnePid, Frame),
-Deadline = erlang:monotonic_time(millisecond) + 1000,
-[Received] = await_delivery(NicTwoPid, Deadline).
-```
-
-Do not poll for delivery. Repeated buffer reads add work for the receiving
-NIC and can fail under load when the deadline expires. An empty buffer
-also cannot tell you whether the switch finished forwarding a frame to
-other ports. This matters when asserting that a NIC received nothing.
-
-**Do**
-
-Use `wait_for` to synchronize with the local processes in the order the
-frame travels. After `wait_for:dispatch/1` synchronizes with the sender,
-`wait_for:delivery/1` waits for the wire to process it. The synchronous
-buffer read then waits for the receiving NIC.
-For switched traffic, use `wait_for:forwarding/3` with the ingress wires,
-switch, and egress wires before reading the buffers. Include wires whose
-receivers you expect to stay empty.
-
-```erlang
-ok = network_interface_card:send(NicOnePid, Frame),
-ok = wait_for:dispatch(NicOnePid),
-ok = wait_for:delivery(WirePid),
-{ok, [Received]} = network_interface_card:get_buffer(NicTwoPid),
-{ok, OneBuffer} = network_interface_card:get_buffer(NicOnePid),
-?assertEqual([], OneBuffer),
+ok = host:send(A, Frame),
+ok = wait_for:traffic([A, Wire]),
+{ok, [Received]} = host:get_buffer(B),
 ?assertEqual(ethernet:decode(Frame), ethernet:decode(Received)).
 ```
 
-# Readability
+For switched traffic from A, use `wait_for:traffic([A, WireA, Switch, WireB, WireC])`
+before checking B and C. For a direct round trip, use
+`wait_for:traffic([A, Wire, B, Wire, A])` to include the reply.
 
-- **Intermediate bindings** - Would binding the result to a variable simplify
-  the syntax or make the code easier to read? For example, binding the
-  checksum to `Checksum` can make the binary layout easier to scan.
-- **Unnecessary indirection** - Extracting a single event emission into a
-  helper forces the reader to jump elsewhere to understand what happened.
+## Preferences
 
-# Scope discipline
+These defaults can yield to readability. A preference alone cannot block
+a change.
 
-- **Adjacent features** - Implementing IPv4 doesn't require implementing ICMP
-  in the same pull request.
-- **Speculative functionality** - Leave room for future requirements without
-  implementing them before they're needed.
-- **Unrelated improvements** - Discovering an opportunity to refactor
-  something doesn't necessarily make it part of the current task.
+- Bind intermediate values when they clarify a binary layout or expression.
+  For example, name a computed checksum before assembling the packet.
+- Match only the fields a caller needs. Use names that distinguish source
+  and destination or sender and target at the call site.
+
+## Trade-offs
+
+Use the actual contract and the cost of each choice to resolve these cases.
+Explain a consequential choice in review. These decisions do not waive
+the requirements above.
+
+- **Error handling.** Identify who controls the input. Invalid bytes from
+  the wire warrant an error tuple. Encoding an already parsed opaque value
+  can return a binary directly. An internal invariant failure should surface
+  where it occurs. Do not wrap an infallible operation in `{ok, Value}`.
+- **Inlining and ownership.** Keep similar branches inline when they may
+  evolve independently. A parser that alone constructs a checksummed frame
+  protects an invariant even with one caller. That is a reason to extract
+  it regardless of repetition.
+- **Records and tuples.** Keep conventional `{ok, Value}`, `{error, Reason}`,
+  tagged states, and externally specified OTP or library contracts. For
+  multiple domain fields use a native record, including the payload of a
+  result such as `{ok, #decoded_frame{}}`. Ask whether swapping two fields
+  could silently change meaning. A pair from `maps:to_list/1` can stay a
+  pair when it goes straight into a traversal.
+- **Shared state.** Start with ordinary Erlang data structures. Introduce
+  ETS only when sharing has a concrete benefit and the owner, lifetime,
+  and cleanup are explicit.
+
+## Verification and completion
+
+Use the [Makefile](Makefile) in the development shell for focused feedback.
+For example, `nix develop -c make test` runs EUnit and Common Test.
+Use `nix flake check -L` for the full native checks defined in
+[checks.nix](checks.nix), covering formatting, EUnit, Common Test, Dialyzer,
+ELP, and Elvis. Ensure new source and test files are included in the checked
+input. For documentation-only edits, check the references and examples.
+
+[Elvis](elvis.config) rejects direct process dictionary calls to `put/2`,
+`get/0,1`, and `erase/0,1` in source and `timer:sleep/1` in tests.
+When changing types or contracts, run `nix develop -c make tuple-warnings`
+if the target is available in the checkout.
+Review new warnings for unnamed domain fields. This advisory check scans
+source types, opaque declarations, specs, and callbacks. It cannot infer
+the meaning of a tuple or see a tuple used only in a function body.
+
+Both implementer and reviewer should answer the applicable questions from
+the actual changes.
+
+- Can a caller bypass parsing or represent an invalid state?
+- Which process owns the state, and which component enforces the invariant?
+- Do callbacks, message ordering, and error paths preserve their contracts?
+- Do types and field names communicate the guarantees callers rely on?
+- What distinct failure would each test detect? Could it pass for the wrong
+  reason or fail under a different schedule?
+- What code, abstraction, or test could be removed without losing requested
+  behavior or necessary coverage?
+
+Correct violations introduced by the change and rerun affected checks.
+Do not claim completion with known unresolved violations. If verification
+is blocked, identify the specific gap and its impact.
