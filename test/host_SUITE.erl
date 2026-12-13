@@ -31,8 +31,7 @@ frame_delivery(_Config) ->
     {ok, MacTwo} = host:get_mac(HostTwoPid),
     Frame = test_frame:echo_reply(MacOne, MacTwo),
     ok = host:send(HostOnePid, Frame),
-    ok = wait_for:dispatch(HostOnePid),
-    ok = wait_for:delivery(WirePid),
+    ok = wait_for:traffic([HostOnePid, WirePid]),
     {ok, [Received]} = host:get_buffer(HostTwoPid),
     {ok, OneBuffer} = host:get_buffer(HostOnePid),
     ?assertEqual([], OneBuffer),
@@ -49,8 +48,7 @@ echo_exchange(_Config) ->
 
     {ok, First} = icmp:request(42, 1, ~"hello"),
     ok = host:send_echo_request(A, Target, First),
-    ok = exchange(A, Wire, B),
-    ok = exchange(A, Wire, B),
+    ok = wait_for:traffic([A, Wire, B, Wire, A, Wire, B, Wire, A]),
     {ok, [Request, Arp]} = host:get_buffer(B),
     {ok, _} = test_frame:decode_arp(Arp),
     ?assertEqual(First, echo(Request, Source, Target)),
@@ -60,7 +58,7 @@ echo_exchange(_Config) ->
     % A cache hit only sends the new echo request.
     {ok, Second} = icmp:request(42, 2, ~"again"),
     ok = host:send_echo_request(A, Target, Second),
-    ok = exchange(A, Wire, B),
+    ok = wait_for:traffic([A, Wire, B, Wire, A]),
     {ok, [Next, Request, Arp]} = host:get_buffer(B),
     ?assertEqual(Second, echo(Next, Source, Target)),
     {ok, [NextReply, Reply, _]} = host:get_buffer(A),
@@ -76,21 +74,20 @@ oversized_echo(_Config) ->
     {ok, _} = host:connect(B, Wire),
     {ok, Large} = icmp:request(42, 1, <<0:1473/unit:8>>),
     ok = host:send_echo_request(A, Target, Large),
-    ok = exchange(A, Wire, B),
+    ok = wait_for:traffic([A, Wire, B, Wire, A]),
     ?assertEqual({ok, []}, host:get_buffer(B)),
     ?assertEqual(error, host:lookup_arp(A, Target)),
 
     % A request at the MTU should resolve the address and be the only echo sent.
     {ok, Max} = icmp:request(42, 2, <<0:1472/unit:8>>),
     ok = host:send_echo_request(A, Target, Max),
-    ok = exchange(A, Wire, B),
-    ok = exchange(A, Wire, B),
+    ok = wait_for:traffic([A, Wire, B, Wire, A, Wire, B, Wire, A]),
     {ok, [Request, Arp]} = host:get_buffer(B),
     ?assertMatch({ok, _}, test_frame:decode_arp(Arp)),
     ?assertEqual(Max, echo(Request, Source, Target)),
 
     ok = host:send_echo_request(A, Target, Large),
-    ok = exchange(A, Wire, B),
+    ok = wait_for:traffic([A, Wire, B, Wire, A]),
     ?assertEqual({ok, [Request, Arp]}, host:get_buffer(B)).
 
 pending_order(_Config) ->
@@ -103,15 +100,13 @@ pending_order(_Config) ->
     {ok, Second} = icmp:request(7, 2, <<>>),
     ok = host:send_echo_request(A, Target, First),
     ok = host:send_echo_request(A, Target, Second),
-    ok = wait_for:dispatch(A),
-    ok = wait_for:delivery(Wire),
+    ok = wait_for:traffic([A, Wire]),
 
     % Neither request could resolve before B joined the link.
     {ok, B} = host:create(Target),
     {ok, _} = host:connect(B, Wire),
     ok = host:request_address(A, Target),
-    ok = exchange(A, Wire, B),
-    ok = exchange(A, Wire, B),
+    ok = wait_for:traffic([A, Wire, B, Wire, A, Wire, B, Wire, A]),
     {ok, [Newest, Oldest, _]} = host:get_buffer(B),
     ?assertEqual(First, echo(Oldest, Source, Target)),
     ?assertEqual(Second, echo(Newest, Source, Target)).
@@ -123,26 +118,18 @@ disconnect_discards_pending(_Config) ->
     {ok, Link} = host:connect(A, Wire),
     {ok, Request} = icmp:request(42, 1, <<>>),
     ok = host:send_echo_request(A, Target, Request),
-    ok = wait_for:dispatch(A),
-    ok = wait_for:delivery(Wire),
+    ok = wait_for:traffic([A, Wire]),
     ok = wire:disconnect(Link),
 
     {ok, B} = host:create(Target),
     {ok, _} = host:connect(A, Wire),
     {ok, _} = host:connect(B, Wire),
     ok = host:request_address(A, Target),
-    ok = exchange(A, Wire, B),
+    ok = wait_for:traffic([A, Wire, B, Wire, A]),
     ?assertEqual(host:get_mac(B), host:lookup_arp(A, Target)),
-    ok = wait_for:delivery(Wire),
+    ok = wait_for:traffic([Wire]),
     {ok, [Arp]} = host:get_buffer(B),
     ?assertMatch({ok, _}, test_frame:decode_arp(Arp)).
-
-exchange(A, Wire, B) ->
-    ok = wait_for:dispatch(A),
-    ok = wait_for:delivery(Wire),
-    ok = wait_for:dispatch(B),
-    ok = wait_for:delivery(Wire),
-    wait_for:dispatch(A).
 
 echo(Frame, Source, Target) ->
     {ok, Ethernet} = ethernet:decode(Frame, ipv4),

@@ -42,14 +42,14 @@ stale_connection(_Config) ->
     Frame = test_frame:echo_reply(Src, Dest),
     ok = wire:disconnect(Old),
     ok = host:send(A, Frame),
-    ok = wait_for:dispatch(A),
+    ok = wait_for:traffic([A]),
     {ok, Current} = host:connect(A, Wire),
     ?assertEqual({error, wire_not_connected}, wire:disconnect(Old)),
     ok = wire:send(Old, Frame),
-    ok = wait_for:delivery(Wire),
+    ok = wait_for:traffic([Wire]),
     ?assertEqual({ok, []}, host:get_buffer(B)),
     ok = wire:send(Current, Frame),
-    ok = wait_for:delivery(Wire),
+    ok = wait_for:traffic([Wire]),
     {ok, [Received]} = host:get_buffer(B),
     ?assertEqual(ethernet:decode(Frame), ethernet:decode(Received)).
 

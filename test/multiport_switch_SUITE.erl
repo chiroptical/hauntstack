@@ -29,27 +29,27 @@ forget_disconnected_port(_Config) ->
     {B, WireB, MacB, _} = connect_host(Switch, 2),
     {C, WireC, MacC, _} = connect_host(Switch, 3),
 
-    send_frame(A, MacA, MacB),
-    ok = wait_for:forwarding([WireA], Switch, [WireB, WireC]),
+    ok = send_frame(A, MacA, MacB),
+    ok = wait_for:traffic([A, WireA, Switch, WireB, WireC]),
     {ok, [_]} = host:get_buffer(B),
-    send_frame(C, MacC, MacA),
-    ok = wait_for:forwarding([WireC], Switch, [WireA]),
+    ok = send_frame(C, MacC, MacA),
+    ok = wait_for:traffic([C, WireC, Switch, WireA]),
     {ok, [_]} = host:get_buffer(A),
 
     ok = wire:disconnect(ConnectionA),
-    send_frame(B, MacB, MacA),
-    ok = wait_for:forwarding([WireB], Switch, [WireC]),
+    ok = send_frame(B, MacB, MacA),
+    ok = wait_for:traffic([B, WireB, Switch, WireC]),
     {ok, [_, _]} = host:get_buffer(C),
 
     {D, WireD, _, _} = connect_host(Switch, 4),
-    send_frame(B, MacB, MacA),
-    ok = wait_for:forwarding([WireB], Switch, [WireC, WireD]),
+    ok = send_frame(B, MacB, MacA),
+    ok = wait_for:traffic([B, WireB, Switch, WireC, WireD]),
     {ok, [_, _, _]} = host:get_buffer(C),
     {ok, [Flooded]} = host:get_buffer(D),
 
     % C's entry must survive A's disconnect.
-    send_frame(B, MacB, MacC),
-    ok = wait_for:forwarding([WireB], Switch, [WireC, WireD]),
+    ok = send_frame(B, MacB, MacC),
+    ok = wait_for:traffic([B, WireB, Switch, WireC, WireD]),
     {ok, [_, _, _, _]} = host:get_buffer(C),
     ?assertEqual({ok, [Flooded]}, host:get_buffer(D)).
 
@@ -63,8 +63,7 @@ connect_host(Switch, Ip) ->
 
 send_frame(Host, Src, Dest) ->
     Frame = test_frame:echo_reply(Src, Dest),
-    ok = host:send(Host, Frame),
-    wait_for:dispatch(Host).
+    host:send(Host, Frame).
 
 loop(_Config) ->
     {ok, Switch} = multiport_switch:create(2),
@@ -110,9 +109,9 @@ broadcast(_Config) ->
     DestMac = <<16#FFFFFFFFFFFF:48>>,
     Msg = test_frame:echo_reply(SrcMac, DestMac),
     ok = host:send(HostOnePid, Msg),
-    ok = wait_for:dispatch(HostOnePid),
-
-    ok = wait_for:forwarding([WireOnePid], SwitchPid, [WireTwoPid, WireThreePid]),
+    ok = wait_for:traffic([
+        HostOnePid, WireOnePid, SwitchPid, WireOnePid, WireTwoPid, WireThreePid
+    ]),
 
     % Assertions
     {ok, OneBuffer} = host:get_buffer(HostOnePid),
@@ -156,13 +155,13 @@ learning(_Config) ->
 
     % Learn the source and flood the unknown unicast to both other ports.
     ok = host:send(HostOnePid, MsgOne),
-    ok = wait_for:dispatch(HostOnePid),
-    ok = wait_for:forwarding([WireOnePid], SwitchPid, [WireTwoPid, WireThreePid]),
+    ok = wait_for:traffic([HostOnePid, WireOnePid, SwitchPid, WireTwoPid, WireThreePid]),
 
     % Forward the reply only to the learned port.
     ok = host:send(HostTwoPid, MsgTwo),
-    ok = wait_for:dispatch(HostTwoPid),
-    ok = wait_for:forwarding([WireTwoPid], SwitchPid, [WireOnePid, WireThreePid]),
+    ok = wait_for:traffic([
+        HostTwoPid, WireTwoPid, SwitchPid, WireOnePid, WireTwoPid, WireThreePid
+    ]),
 
     % Assertions
     %% Frame sent from HostTwo directly

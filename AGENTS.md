@@ -208,10 +208,7 @@ asserting that a receiver got nothing, synchronize along every path that
 could deliver the frame to it. Polling an empty buffer cannot establish
 that forwarding has finished.
 
-Until [wait_for.erl](test/wait_for.erl) exposes `traffic/1`, follow the
-same order with `dispatch/1`, `delivery/1`, and `forwarding/3`.
-
-Pass one ordered list of local processes to `wait_for:traffic/1`. Start
+Pass one ordered list of local processes to [`wait_for:traffic/1`](test/wait_for.erl). Start
 with the process that received the cast. Include every relevant branch,
 even when you expect a receiver to stay empty. Repeat a process each time
 traffic passes through it.
