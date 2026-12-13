@@ -15,8 +15,10 @@ The receiver may still have an empty buffer when the call returns.
 {ok, _} = host:connect(Peer, Wire),
 {ok, SrcMac} = host:get_mac(Host),
 {ok, DestMac} = host:get_mac(Peer),
-Payload = ~"hello world",
-{ok, Frame} = ethernet:encode(SrcMac, DestMac, Payload, ethernet:options(ipv4)),
+{ok, Request} = icmp:request(1, 1, ~"hello world"),
+{ok, Datagram} = ipv4:icmp(<<1:32>>, <<2:32>>, Request),
+{ok, Ethernet} = ethernet:ipv4(SrcMac, DestMac, Datagram),
+Frame = ethernet:encode(Ethernet),
 ok = host:send(Host, Frame).
 ```
 """.

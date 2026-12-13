@@ -1,7 +1,5 @@
 -module(address_resolution_SUITE).
 
--import_record(address_resolution, [arp_packet]).
-
 -import_record(frame_trace, [trace_tag]).
 
 -include_lib("stdlib/include/assert.hrl").
@@ -37,9 +35,9 @@ request_while_disconnected(_Config) ->
     ok = wait_for:dispatch(Host),
     ok = wait_for:delivery(Wire),
     {ok, [Frame]} = host:get_buffer(Peer),
-    ?assertMatch(
-        {ok, #arp_packet{operation = request, target_ip = Target}},
-        address_resolution:decode_frame(Frame)
+    {ok, Mac} = host:get_mac(Host),
+    ?assertEqual(
+        address_resolution:request(Mac, <<1:32>>, Target), test_frame:decode_arp(Frame)
     ).
 
 broadcast_request_gets_unicast_reply_from_target(_Config) ->
@@ -51,7 +49,9 @@ broadcast_request_gets_unicast_reply_from_target(_Config) ->
     {C, WireC} = connect_node(Switch, <<0, 0, 0, 3>>),
 
     {ok, MacA} = host:get_mac(A),
-    {ok, Frame} = address_resolution:request_frame(MacA, IpA, IpB),
+    {ok, ExpectedRequest} = address_resolution:request(MacA, IpA, IpB),
+    Ethernet = ethernet:arp(ExpectedRequest),
+    Frame = ethernet:encode(Ethernet),
     TraceId = 12345,
     Tag = #trace_tag{flags = 1, trace_id = TraceId, parent_id = 1},
     ok = host:send(A, ethernet:set_trace_tag(Frame, Tag)),
@@ -67,25 +67,11 @@ broadcast_request_gets_unicast_reply_from_target(_Config) ->
 
     {ok, [Reply]} = host:get_buffer(A),
     ?assertMatch(#trace_tag{trace_id = TraceId}, ethernet:trace_tag(Reply)),
-    UnknownTargetMac = <<0:48>>,
-    ExpectedRequest = #arp_packet{
-        operation = request,
-        sender_mac = MacA,
-        sender_ip = IpA,
-        target_mac = UnknownTargetMac,
-        target_ip = IpB
-    },
-    {ok, DecodedRequest} = address_resolution:decode_frame(Request),
-    ?assertEqual(ExpectedRequest, DecodedRequest),
-    {ok, #arp_packet{
-        operation = reply,
-        sender_mac = ResolvedMac,
-        sender_ip = IpB,
-        target_mac = MacA,
-        target_ip = IpA
-    }} = address_resolution:decode_frame(Reply),
+    ?assertEqual({ok, ExpectedRequest}, test_frame:decode_arp(Request)),
+    {ok, DecodedReply} = test_frame:decode_arp(Reply),
+    {ok, ResolvedMac} = host:get_mac(B),
+    ?assertEqual(address_resolution:reply(ExpectedRequest, ResolvedMac), {ok, DecodedReply}),
     ?assertEqual({ok, ResolvedMac}, host:lookup_arp(A, IpB)),
-    ?assertEqual({ok, ResolvedMac}, host:get_mac(B)),
     ?assertEqual({ok, [Request]}, host:get_buffer(B)),
     ?assertEqual({ok, [Flooded]}, host:get_buffer(C)).
 

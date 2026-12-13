@@ -2,10 +2,10 @@
 -moduledoc """
 """.
 
+-import_record(ethernet, [ethernet_header]).
+
 -export_type([state/0]).
 -behavior(network_endpoint).
-
--import_record(ethernet, [frame]).
 
 -export([
     create/1,
@@ -117,7 +117,9 @@ handle_frame(
     case UpLinks of
         #{Wire := PortNumber} ->
             maybe
-                {ok, #frame{src_mac = SrcMac, dest_mac = DestMac}} ?= ethernet:decode(Msg),
+                {ok, Frame} ?= ethernet:decode(Msg),
+                #ethernet:unpacked{header = Header} = ethernet:unpack(Frame),
+                #ethernet_header{src_mac = SrcMac, dest_mac = DestMac} = Header,
                 NextCam = learn(SrcMac, PortNumber, Cam),
                 DestPort = lookup(DestMac, NextCam),
                 ok = forward(DestPort, PortNumber, Wire, UpLinks, Msg),

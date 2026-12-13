@@ -4,24 +4,38 @@
 
 -include_lib("eunit/include/eunit.hrl").
 
--import_record(ethernet, [frame]).
-
 roundtrip_test() ->
-    SrcNicMac = ~"000001",
-    DestNicMac = ~"000002",
-    Payload = ~"Lorem ipsum dolor sit amet consectetur adipiscing elit quisque faucibus",
-    {ok, Frame} = ethernet:encode(
-        SrcNicMac, DestNicMac, Payload, ethernet:options(ipv4)
-    ),
-    Expected =
-        {ok, #frame{
-            src_mac = SrcNicMac, dest_mac = DestNicMac, ether_type = ipv4, payload = Payload
-        }},
-    ?assertEqual(Expected, ethernet:decode(Frame)),
-    ?assertEqual(Expected, ethernet:decode(Frame, ipv4)).
+    {ok, Echo} = icmp:request(1, 2, <<>>),
+    {ok, Datagram} = ipv4:icmp(<<1:32>>, <<2:32>>, Echo),
+    {ok, Frame} = ethernet:ipv4(<<1:48>>, <<2:48>>, Datagram),
+    Encoded = ethernet:encode(Frame),
+    ?assertEqual({ok, Frame}, ethernet:decode(Encoded)),
+    ?assertEqual({ok, Frame}, ethernet:decode(Encoded, ipv4)),
+    #ethernet:unpacked{payload = Packet} = ethernet:unpack(Frame),
+    ?assertEqual({ok, Datagram}, ipv4:decode(Packet)).
+
+unexpected_ether_type_test() ->
+    Encoded = test_frame:echo_reply(<<1:48>>, <<2:48>>),
+    ?assertEqual(
+        {error, unexpected_ether_type}, ethernet:decode(Encoded, address_resolution_protocol)
+    ).
+
+invalid_mac_test() ->
+    {ok, Echo} = icmp:request(1, 2, <<>>),
+    {ok, Datagram} = ipv4:icmp(<<1:32>>, <<2:32>>, Echo),
+    ?assertEqual({error, mac_invalid_size}, ethernet:ipv4(<<>>, <<2:48>>, Datagram)),
+    ?assertEqual({error, mac_invalid_size}, ethernet:ipv4(<<1:48>>, <<>>, Datagram)).
+
+maximum_payload_test() ->
+    {ok, Echo} = icmp:request(1, 2, <<0:1472/unit:8>>),
+    {ok, Datagram} = ipv4:icmp(<<1:32>>, <<2:32>>, Echo),
+    {ok, Ethernet} = ethernet:ipv4(<<1:48>>, <<2:48>>, Datagram),
+    #ethernet:unpacked{payload = Payload} = ethernet:unpack(Ethernet),
+    ?assertEqual(1500, byte_size(Payload)),
+    ?assertEqual({ok, Ethernet}, ethernet:decode(ethernet:encode(Ethernet))).
 
 trace_tag_test() ->
-    {ok, Frame} = ethernet:encode(<<1:48>>, <<2:48>>, <<0:12000>>, ethernet:options(ipv4)),
+    Frame = test_frame:echo_reply(<<1:48>>, <<2:48>>),
     Tag = #trace_tag{flags = 1, trace_id = 12345, parent_id = 678},
     Tagged = ethernet:set_trace_tag(Frame, Tag),
     ?assertEqual(byte_size(Frame) + 25, byte_size(Tagged)),
@@ -31,7 +45,9 @@ trace_tag_test() ->
     <<Prefix:26/binary, First, Rest/binary>> = Tagged,
     ?assertEqual(
         {error, invalid_checksum}, ethernet:decode(<<Prefix/binary, (First bxor 1), Rest/binary>>)
-    ),
+    ).
+
+invalid_trace_prefix_test() ->
     Invalid = {error, invalid_ethernet_message},
     ?assertEqual(Invalid, frame_trace:decode(<<>>)),
     ?assertEqual(Invalid, frame_trace:decode(<<2>>)),
@@ -50,6 +66,18 @@ trace_tag_bounds_test() ->
     ?assertError(badarg, frame_trace:encode(Tag#trace_tag{parent_id = 0}, <<>>)),
     ?assertError(badarg, frame_trace:encode(Tag#trace_tag{parent_id = MaxParentId + 1}, <<>>)),
     ?assertError(badarg, frame_trace:encode(Tag#trace_tag{flags = 256}, <<>>)).
+
+undersized_payload_test() ->
+    Header = <<1:48, 2:48, 16#0800:16>>,
+    Payload = <<0:45/unit:8>>,
+    Checksum = erlang:crc32([Header, Payload]),
+    Frame = frame_trace:encode(none, <<Header/binary, Checksum:32, Payload/binary>>),
+    ?assertEqual({error, invalid_ethernet_message}, ethernet:decode(Frame)).
+
+oversized_datagram_test() ->
+    {ok, Echo} = icmp:request(1, 2, <<0:1473/unit:8>>),
+    {ok, Datagram} = ipv4:icmp(<<1:32>>, <<2:32>>, Echo),
+    ?assertEqual({error, too_large_payload}, ethernet:ipv4(<<1:48>>, <<2:48>>, Datagram)).
 
 oversized_payload_test() ->
     Header = <<1:48, 2:48, 16#0800:16>>,
