@@ -164,9 +164,7 @@ Callers pattern match the fields they need. Do not export a getter per field
 or let a public record stand in for a parsed value.
 
 For example, [ipv4.erl](src/ipv4.erl) owns the private `#ipv4_datagram{}`.
-The target API lets a caller select just the header. For codecs still
-using `unpack/1` and `#unpacked{}`, migrate the codec and its callers
-together when that change is in scope.
+The public view lets a caller select just the header.
 
 ```erlang
 #ipv4:view{header = Header} = ipv4:view(Datagram).
@@ -277,11 +275,6 @@ input. For documentation-only edits, check the references and examples.
 
 [Elvis](elvis.config) rejects direct process dictionary calls to `put/2`,
 `get/0,1`, and `erase/0,1` in source and `timer:sleep/1` in tests.
-When changing types or contracts, run `nix develop -c make tuple-warnings`
-if the target is available in the checkout.
-Review new warnings for unnamed domain fields. This advisory check scans
-source types, opaque declarations, specs, and callbacks. It cannot infer
-the meaning of a tuple or see a tuple used only in a function body.
 
 Both implementer and reviewer should answer the applicable questions from
 the actual changes.

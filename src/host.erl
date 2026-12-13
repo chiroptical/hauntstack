@@ -63,7 +63,7 @@ request_address(Host, <<_:32>> = Target) ->
 -doc "Queue an echo request for a same-link host without waiting for a reply.".
 -spec send_echo_request(pid(), ipv4:address(), icmp:echo_request()) -> ok.
 send_echo_request(Host, <<_:32>> = Target, Request) ->
-    #icmp:unpacked{header = #echo_header{operation = request}} = icmp:unpack(Request),
+    #icmp:view{header = #echo_header{operation = request}} = icmp:view(Request),
     network_endpoint:command(Host, {send_echo_request, Target, Request}).
 
 -spec lookup_arp(pid(), ipv4:address()) -> {ok, ethernet:mac()} | error.
@@ -113,7 +113,7 @@ handle_command({send_echo_request, Target, Request}, #state{ip = Ip, mac = Mac} 
     end.
 
 send_ipv4(Datagram, #state{mac = Mac, link = {up, Connection}, arp_cache = Cache} = State) ->
-    #ipv4:unpacked{header = #ipv4_header{dest_address = Target}} = ipv4:unpack(Datagram),
+    #ipv4:view{header = #ipv4_header{dest_address = Target}} = ipv4:view(Datagram),
     case Cache of
         #{Target := Dest} ->
             {ok, Frame} = ethernet:ipv4(Mac, Dest, Datagram),
@@ -172,7 +172,7 @@ handle_frame(Connection, Msg, #state{mac = Mac, ip = Ip, link = {up, Connection}
     Buffered = State#state{buffer = [Msg | State#state.buffer]},
     case ethernet:decode(Msg) of
         {ok, Frame} ->
-            #ethernet:unpacked{header = Header, payload = Payload} = ethernet:unpack(Frame),
+            #ethernet:view{header = Header, payload = Payload} = ethernet:view(Frame),
             case Header of
                 #ethernet_header{dest_mac = Dest} when
                     Dest =:= Mac; Dest =:= <<16#FFFFFFFFFFFF:48>>
@@ -210,28 +210,28 @@ receive_frame(
 ) ->
     maybe
         {ok, Incoming} ?= ipv4:decode(Packet),
-        #ipv4:unpacked{
+        #ipv4:view{
             header = #ipv4_header{dest_address = Ip, src_address = Source, protocol = icmp},
             payload = Message
         } ?=
-            ipv4:unpack(Incoming),
+            ipv4:view(Incoming),
         {ok, Request} ?= icmp:decode(Message),
-        #icmp:unpacked{header = #echo_header{operation = request}} ?= icmp:unpack(Request),
+        #icmp:view{header = #echo_header{operation = request}} ?= icmp:view(Request),
         {ok, Datagram} = ipv4:icmp(Ip, Source, icmp:reply(Request)),
         {ok, Frame} = ethernet:ipv4(Mac, Sender, Datagram),
         ok = wire:send(Connection, ethernet:encode(Frame)),
         State
     else
-        #ipv4:unpacked{} -> State;
-        #icmp:unpacked{header = #echo_header{operation = reply}} -> State;
+        #ipv4:view{} -> State;
+        #icmp:view{header = #echo_header{operation = reply}} -> State;
         {error, _} -> State
     end.
 
 handle_arp(Packet, #state{ip = Ip, mac = Mac, link = {up, Connection}} = State) ->
-    case address_resolution:unpack(Packet) of
-        #address_resolution:unpacked{operation = reply, addresses = Addresses} ->
+    case address_resolution:view(Packet) of
+        #address_resolution:view{operation = reply, addresses = Addresses} ->
             handle_arp_reply(Addresses, State);
-        #address_resolution:unpacked{
+        #address_resolution:view{
             operation = request,
             addresses = #arp_addresses{sender_ip = Source, target_ip = Target, sender_mac = Sender}
         } ->

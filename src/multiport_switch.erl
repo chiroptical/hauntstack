@@ -118,7 +118,7 @@ handle_frame(
         #{Wire := PortNumber} ->
             maybe
                 {ok, Frame} ?= ethernet:decode(Msg),
-                #ethernet:unpacked{header = Header} = ethernet:unpack(Frame),
+                #ethernet:view{header = Header} = ethernet:view(Frame),
                 #ethernet_header{src_mac = SrcMac, dest_mac = DestMac} = Header,
                 NextCam = learn(SrcMac, PortNumber, Cam),
                 DestPort = lookup(DestMac, NextCam),

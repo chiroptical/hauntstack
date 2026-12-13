@@ -10,9 +10,9 @@ Ethernet/IPv4 ARP requests and replies.
     target_ip :: ipv4:address()
 }.
 
--record #unpacked{operation :: operation(), addresses :: #arp_addresses{}}.
--export_record([arp_addresses, unpacked]).
--type unpacked() :: #?MODULE:unpacked{}.
+-record #view{operation :: operation(), addresses :: #arp_addresses{}}.
+-export_record([arp_addresses, view]).
+-type view() :: #?MODULE:view{}.
 -record #arp_packet{operation :: operation(), addresses :: #arp_addresses{}}.
 
 -opaque packet() :: #arp_packet{}.
@@ -20,18 +20,18 @@ Ethernet/IPv4 ARP requests and replies.
 -type construction_error() :: invalid_arp_message.
 
 -export_type([
-    unpacked/0,
+    view/0,
     packet/0,
     construction_error/0,
     decode_error/0,
     operation/0
 ]).
 -export([request/3, reply/2, probe/2, announce/2, encode/1, decode/1]).
--export([unpack/1]).
+-export([view/1]).
 
--spec unpack(packet()) -> unpacked().
-unpack(#arp_packet{operation = Operation, addresses = Addresses}) ->
-    #unpacked{operation = Operation, addresses = Addresses}.
+-spec view(packet()) -> view().
+view(#arp_packet{operation = Operation, addresses = Addresses}) ->
+    #view{operation = Operation, addresses = Addresses}.
 
 -spec request(binary(), binary(), binary()) -> {ok, packet()} | {error, construction_error()}.
 request(<<_:48>> = Mac, <<_:32>> = Ip, <<_:32>> = Target) ->

@@ -146,11 +146,11 @@ exchange(A, Wire, B) ->
 
 echo(Frame, Source, Target) ->
     {ok, Ethernet} = ethernet:decode(Frame, ipv4),
-    #ethernet:unpacked{payload = Packet} = ethernet:unpack(Ethernet),
+    #ethernet:view{payload = Packet} = ethernet:view(Ethernet),
     {ok, Datagram} = ipv4:decode(Packet),
-    #ipv4:unpacked{
+    #ipv4:view{
         header = #ipv4_header{src_address = Source, dest_address = Target}, payload = Message
-    } = ipv4:unpack(Datagram),
+    } = ipv4:view(Datagram),
     {ok, Echo} = icmp:decode(Message),
     Echo.
 

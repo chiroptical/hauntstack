@@ -8,12 +8,12 @@ roundtrip_test() ->
     {ok, Echo} = icmp:request(1, 2, ~"roundtrip?"),
     {ok, Datagram} = ipv4:icmp(SrcAddress, DestAddress, Echo),
     ?assertEqual({ok, Datagram}, ipv4:decode(ipv4:encode(Datagram))),
-    #ipv4:unpacked{payload = Message} = ipv4:unpack(Datagram),
+    #ipv4:view{payload = Message} = ipv4:view(Datagram),
     ?assertEqual(icmp:encode(Echo), Message).
 
 independent_payload_decoding_test() ->
     {ok, Datagram} = ipv4:decode(header(4, 5, 20)),
-    #ipv4:unpacked{payload = Payload} = ipv4:unpack(Datagram),
+    #ipv4:view{payload = Payload} = ipv4:view(Datagram),
     ?assertEqual(<<>>, Payload),
     ?assertEqual({error, invalid_icmp_message}, icmp:decode(Payload)).
 

@@ -9,7 +9,7 @@
     ipv4/3,
     arp/1,
     encode/1,
-    unpack/1,
+    view/1,
     trace_tag/1,
     set_trace_tag/2,
     decode/1,
@@ -17,7 +17,7 @@
 ]).
 
 -export_type([
-    unpacked/0,
+    view/0,
     construction_error/0,
     decode_error/0,
     frame/0,
@@ -31,9 +31,9 @@
     dest_mac :: mac(),
     ether_type :: ether_type:ether_type()
 }.
--record #unpacked{header :: #ethernet_header{}, payload :: binary()}.
--export_record([ethernet_header, unpacked]).
--type unpacked() :: #?MODULE:unpacked{}.
+-record #view{header :: #ethernet_header{}, payload :: binary()}.
+-export_record([ethernet_header, view]).
+-type view() :: #?MODULE:view{}.
 
 -record #frame{
     header :: #ethernet_header{},
@@ -53,12 +53,12 @@ mtu() -> 1500.
 
 minimum_payload() -> 46.
 
--spec unpack(frame()) -> unpacked().
-unpack(#frame{header = Header, payload = Payload}) -> #unpacked{header = Header, payload = Payload}.
+-spec view(frame()) -> view().
+view(#frame{header = Header, payload = Payload}) -> #view{header = Header, payload = Payload}.
 
 -spec ipv4(binary(), binary(), ipv4:datagram()) -> {ok, frame()} | {error, construction_error()}.
 ipv4(<<_:48>> = Src, <<_:48>> = Dest, Datagram) ->
-    #ipv4:unpacked{header = #ipv4_header{total_length = Length}} = ipv4:unpack(Datagram),
+    #ipv4:view{header = #ipv4_header{total_length = Length}} = ipv4:view(Datagram),
     case Length =< mtu() of
         true -> {ok, frame(Src, Dest, ipv4, ipv4:encode(Datagram))};
         false -> {error, too_large_payload}
@@ -68,9 +68,9 @@ ipv4(_, _, _) ->
 
 -spec arp(address_resolution:packet()) -> frame().
 arp(Packet) ->
-    #address_resolution:unpacked{
+    #address_resolution:view{
         operation = Operation, addresses = #arp_addresses{sender_mac = Src, target_mac = Target}
-    } = address_resolution:unpack(Packet),
+    } = address_resolution:view(Packet),
     Dest =
         case Operation of
             request -> <<16#FFFFFFFFFFFF:48>>;

@@ -1,9 +1,9 @@
 -module(icmp).
 -moduledoc "ICMP echo requests and replies over IPv4.".
 
--export([request/3, reply/1, encode/1, decode/1, unpack/1]).
+-export([request/3, reply/1, encode/1, decode/1, view/1]).
 -export_type([
-    unpacked/0,
+    view/0,
     echo_request/0,
     echo_reply/0,
     echo/0,
@@ -16,9 +16,9 @@
     identifier :: 0..65535,
     sequence_number :: 0..65535
 }.
--record #unpacked{header :: #echo_header{}, data :: binary()}.
--export_record([echo_header, unpacked]).
--type unpacked() :: #?MODULE:unpacked{}.
+-record #view{header :: #echo_header{}, data :: binary()}.
+-export_record([echo_header, view]).
+-type view() :: #?MODULE:view{}.
 
 -record #echo_request{header :: #echo_header{}, data :: binary()}.
 -record #echo_reply{header :: #echo_header{}, data :: binary()}.
@@ -49,13 +49,13 @@ request(Id, Seq, Data) ->
 reply(#echo_request{header = Header, data = Data}) ->
     #echo_reply{header = Header#echo_header{operation = reply}, data = Data}.
 
--spec unpack(echo()) -> unpacked().
-unpack(#echo_request{header = Header, data = Data}) -> #unpacked{header = Header, data = Data};
-unpack(#echo_reply{header = Header, data = Data}) -> #unpacked{header = Header, data = Data}.
+-spec view(echo()) -> view().
+view(#echo_request{header = Header, data = Data}) -> #view{header = Header, data = Data};
+view(#echo_reply{header = Header, data = Data}) -> #view{header = Header, data = Data}.
 
 -spec encode(echo()) -> binary().
 encode(Echo) ->
-    #unpacked{header = Header, data = Data} = unpack(Echo),
+    #view{header = Header, data = Data} = view(Echo),
     #echo_header{operation = Operation, identifier = Id, sequence_number = Seq} = Header,
     Type =
         case Operation of
